@@ -1,0 +1,206 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-create-person-table
+      author: familytree
+      changes:
+        - createTable:
+            tableName: person
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: full_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: date_of_birth
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: place_of_birth
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sex
+                  type: VARCHAR(16)
+              - column:
+                  name: alias
+                  type: VARCHAR(255)
+              - column:
+                  name: address
+                  type: VARCHAR(500)
+        - createIndex:
+            tableName: person
+            indexName: idx_person_full_name
+            columns:
+              - column:
+                  name: full_name
+        - createIndex:
+            tableName: person
+            indexName: idx_person_alias
+            columns:
+              - column:
+                  name: alias
+
+  - changeSet:
+      id: 002-create-additional-field-tables
+      author: familytree
+      changes:
+        - createTable:
+            tableName: additional_field_definition
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: name
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_additional_field_name
+              - column:
+                  name: display_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: field_type
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+        - createTable:
+            tableName: person_additional_field_value
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: person_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_pafv_person
+                    references: person(id)
+                    deleteCascade: true
+              - column:
+                  name: field_definition_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_pafv_definition
+                    references: additional_field_definition(id)
+                    deleteCascade: true
+              - column:
+                  name: string_value
+                  type: VARCHAR(1000)
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            tableName: person_additional_field_value
+            columnNames: person_id, field_definition_id
+            constraintName: uk_person_additional_field
+
+  - changeSet:
+      id: 003-create-relationship-tables
+      author: familytree
+      changes:
+        - createTable:
+            tableName: parent_child_relationship
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: parent_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_pcr_parent
+                    references: person(id)
+                    deleteCascade: true
+              - column:
+                  name: child_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_pcr_child
+                    references: person(id)
+                    deleteCascade: true
+        - addUniqueConstraint:
+            tableName: parent_child_relationship
+            columnNames: parent_id, child_id
+            constraintName: uk_parent_child
+        - createIndex:
+            tableName: parent_child_relationship
+            indexName: idx_pcr_child_id
+            columns:
+              - column:
+                  name: child_id
+        - createTable:
+            tableName: partnership_relationship
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: person_a_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_partnership_person_a
+                    references: person(id)
+                    deleteCascade: true
+              - column:
+                  name: person_b_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_partnership_person_b
+                    references: person(id)
+                    deleteCascade: true
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_date
+                  type: DATE
+              - column:
+                  name: end_date
+                  type: DATE
+        - addUniqueConstraint:
+            tableName: partnership_relationship
+            columnNames: person_a_id, person_b_id
+            constraintName: uk_partnership_pair
+        - createIndex:
+            tableName: partnership_relationship
+            indexName: idx_partnership_person_b
+            columns:
+              - column:
+                  name: person_b_id

@@ -1,0 +1,94 @@
+package com.id.k3.familytree.relationship;
+
+import com.id.k3.familytree.person.dto.PersonResponse;
+import com.id.k3.familytree.relationship.dto.CreateParentChildRequest;
+import com.id.k3.familytree.relationship.dto.CreatePartnershipRequest;
+import com.id.k3.familytree.relationship.dto.ParentChildResponse;
+import com.id.k3.familytree.relationship.dto.PartnershipResponse;
+import com.id.k3.familytree.relationship.dto.UpdatePartnershipRequest;
+import jakarta.validation.Valid;
+import java.net.URI;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+/**
+ * REST endpoints for managing parent-child and spouse/ex-spouse relationships.
+ */
+@RequiredArgsConstructor
+@RestController
+public class RelationshipController {
+
+    private final RelationshipService relationshipService;
+
+    @PostMapping("/relationships/parent-child")
+    public ResponseEntity<ParentChildResponse> createParentChild(
+            @Valid @RequestBody CreateParentChildRequest request) {
+        ParentChildResponse created = relationshipService.createParentChild(request);
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/{id}")
+                .buildAndExpand(created.id())
+                .toUri();
+        return ResponseEntity.created(location).body(created);
+    }
+
+    @DeleteMapping("/relationships/parent-child/{id}")
+    public ResponseEntity<Void> deleteParentChild(@PathVariable Long id) {
+        relationshipService.deleteParentChild(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/persons/{personId}/parents")
+    public ResponseEntity<List<ParentChildResponse>> getParents(@PathVariable Long personId) {
+        return ResponseEntity.ok(relationshipService.getParents(personId));
+    }
+
+    @GetMapping("/persons/{personId}/children")
+    public ResponseEntity<List<ParentChildResponse>> getChildren(@PathVariable Long personId) {
+        return ResponseEntity.ok(relationshipService.getChildren(personId));
+    }
+
+    @GetMapping("/persons/{personId}/siblings")
+    public ResponseEntity<List<PersonResponse>> getSiblings(@PathVariable Long personId) {
+        return ResponseEntity.ok(relationshipService.getSiblings(personId));
+    }
+
+    @PostMapping("/relationships/partnerships")
+    public ResponseEntity<PartnershipResponse> createPartnership(
+            @Valid @RequestBody CreatePartnershipRequest request) {
+        PartnershipResponse created = relationshipService.createPartnership(request);
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/{id}")
+                .buildAndExpand(created.id())
+                .toUri();
+        return ResponseEntity.created(location).body(created);
+    }
+
+    @RequestMapping(
+            path = "/relationships/partnerships/{id}",
+            method = {RequestMethod.PUT, RequestMethod.PATCH})
+    public ResponseEntity<PartnershipResponse> updatePartnership(
+            @PathVariable Long id, @Valid @RequestBody UpdatePartnershipRequest request) {
+        return ResponseEntity.ok(relationshipService.updatePartnership(id, request));
+    }
+
+    @DeleteMapping("/relationships/partnerships/{id}")
+    public ResponseEntity<Void> deletePartnership(@PathVariable Long id) {
+        relationshipService.deletePartnership(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/persons/{personId}/partnerships")
+    public ResponseEntity<List<PartnershipResponse>> getPartnerships(@PathVariable Long personId) {
+        return ResponseEntity.ok(relationshipService.getPartnerships(personId));
+    }
+}

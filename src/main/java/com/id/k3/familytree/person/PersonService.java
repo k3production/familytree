@@ -1,0 +1,250 @@
+package com.id.k3.familytree.person;
+
+import com.id.k3.familytree.additionalfield.AdditionalFieldDefinition;
+import com.id.k3.familytree.additionalfield.AdditionalFieldDefinitionRepository;
+import com.id.k3.familytree.additionalfield.AdditionalFieldValue;
+import com.id.k3.familytree.common.DomainValidationException;
+import com.id.k3.familytree.common.ResourceNotFoundException;
+import com.id.k3.familytree.person.dto.CreatePersonRequest;
+import com.id.k3.familytree.person.dto.PersonAdditionalFieldDto;
+import com.id.k3.familytree.person.dto.PersonResponse;
+import com.id.k3.familytree.person.dto.PersonSearchCriteria;
+import com.id.k3.familytree.person.dto.UpdatePersonRequest;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Application service for managing person profiles, dynamic additional fields, and searches.
+ */
+@Slf4j
+@RequiredArgsConstructor
+@Service
+public class PersonService {
+
+    private final PersonRepository personRepository;
+    private final PersonAdditionalFieldValueRepository additionalFieldValueRepository;
+    private final AdditionalFieldDefinitionRepository additionalFieldDefinitionRepository;
+    private final PersonMapper personMapper;
+
+    @Transactional
+    public PersonResponse create(CreatePersonRequest request) {
+        Person person = personMapper.toEntity(request);
+        normalizePersonFields(person);
+        Person saved = personRepository.save(person);
+
+        List<PersonAdditionalFieldValue> savedFields =
+                syncAdditionalFields(saved, request.additionalFields(), List.of());
+
+        log.info("Created person personId={}", saved.getId());
+        return toResponse(saved, savedFields);
+    }
+
+    @Transactional(readOnly = true)
+    public PersonResponse getById(Long id) {
+        Person person = findPersonOrThrow(id);
+        List<PersonAdditionalFieldValue> fields =
+                additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(id);
+        return toResponse(person, fields);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<PersonResponse> search(PersonSearchCriteria criteria, Pageable pageable) {
+        if (criteria != null
+                && criteria.bornFrom() != null
+                && criteria.bornTo() != null
+                && criteria.bornFrom().isAfter(criteria.bornTo())) {
+            throw new DomainValidationException("bornFrom must not be after bornTo");
+        }
+
+        Page<Person> page = personRepository.findAll(PersonSpecifications.matchesCriteria(criteria), pageable);
+        if (page.isEmpty()) {
+            return page.map(person -> personMapper.toResponse(person, List.of()));
+        }
+
+        Map<Long, List<PersonAdditionalFieldDto>> fieldsByPersonId =
+                loadAdditionalFieldsByPersonIds(page.getContent());
+
+        return page.map(person -> personMapper.toResponse(
+                person, fieldsByPersonId.getOrDefault(person.getId(), List.of())));
+    }
+
+    @Transactional(readOnly = true)
+    public List<PersonResponse> getAllByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<Person> persons = personRepository.findAllById(ids).stream()
+                .sorted(Comparator.comparing(Person::getId))
+                .toList();
+        if (persons.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<PersonAdditionalFieldDto>> fieldsByPersonId = loadAdditionalFieldsByPersonIds(persons);
+        return persons.stream()
+                .map(person -> personMapper.toResponse(
+                        person, fieldsByPersonId.getOrDefault(person.getId(), List.of())))
+                .toList();
+    }
+
+    private Map<Long, List<PersonAdditionalFieldDto>> loadAdditionalFieldsByPersonIds(List<Person> persons) {
+        List<Long> personIds = persons.stream().map(Person::getId).toList();
+        return additionalFieldValueRepository
+                .findByPersonIdInOrderByPersonIdAscFieldDefinitionNameAsc(personIds)
+                .stream()
+                .collect(Collectors.groupingBy(
+                        value -> value.getPerson().getId(),
+                        Collectors.mapping(personMapper::toAdditionalFieldDto, Collectors.toList())));
+    }
+
+    @Transactional
+    public PersonResponse update(Long id, UpdatePersonRequest request) {
+        Person person = findPersonOrThrow(id);
+        personMapper.updateEntity(request, person);
+        normalizePersonFields(person);
+        Person saved = personRepository.save(person);
+
+        List<PersonAdditionalFieldValue> existing =
+                additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(id);
+        List<PersonAdditionalFieldValue> synced =
+                syncAdditionalFields(saved, request.additionalFields(), existing);
+
+        log.info("Updated person personId={}", saved.getId());
+        return toResponse(saved, synced);
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        if (!personRepository.existsById(id)) {
+            throw new ResourceNotFoundException("Person not found with id: " + id);
+        }
+        personRepository.deleteById(id);
+        log.info("Deleted person personId={}", id);
+    }
+
+    private Person findPersonOrThrow(Long id) {
+        return personRepository
+                .findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Person not found with id: " + id));
+    }
+
+    private PersonResponse toResponse(Person person, List<PersonAdditionalFieldValue> values) {
+        List<PersonAdditionalFieldDto> fieldDtos = values.stream()
+                .sorted(Comparator.comparing(value -> value.getFieldDefinition().getName()))
+                .map(personMapper::toAdditionalFieldDto)
+                .toList();
+        return personMapper.toResponse(person, fieldDtos);
+    }
+
+    private void normalizePersonFields(Person person) {
+        if (person.getFullName() != null) {
+            person.setFullName(person.getFullName().trim());
+        }
+        if (person.getPlaceOfBirth() != null) {
+            person.setPlaceOfBirth(person.getPlaceOfBirth().trim());
+        }
+        person.setAlias(trimToNull(person.getAlias()));
+        person.setAddress(trimToNull(person.getAddress()));
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private List<PersonAdditionalFieldValue> syncAdditionalFields(
+            Person person,
+            Map<String, String> requestedFields,
+            List<PersonAdditionalFieldValue> existingValues) {
+        Map<AdditionalFieldDefinition, String> resolved = resolveAdditionalFields(requestedFields);
+
+        Map<Long, PersonAdditionalFieldValue> existingByDefId = existingValues.stream()
+                .collect(Collectors.toMap(
+                        value -> value.getFieldDefinition().getId(), Function.identity()));
+
+        Map<Long, AdditionalFieldDefinition> targetDefsById = resolved.keySet().stream()
+                .collect(Collectors.toMap(AdditionalFieldDefinition::getId, Function.identity()));
+
+        List<PersonAdditionalFieldValue> toDelete = existingValues.stream()
+                .filter(existing -> !targetDefsById.containsKey(existing.getFieldDefinition().getId()))
+                .toList();
+        if (!toDelete.isEmpty()) {
+            additionalFieldValueRepository.deleteAllInBatch(toDelete);
+        }
+
+        if (resolved.isEmpty()) {
+            return List.of();
+        }
+
+        List<PersonAdditionalFieldValue> toSave = new ArrayList<>();
+        for (Map.Entry<AdditionalFieldDefinition, String> entry : resolved.entrySet()) {
+            AdditionalFieldDefinition definition = entry.getKey();
+            String canonicalValue = entry.getValue();
+            PersonAdditionalFieldValue existing = existingByDefId.get(definition.getId());
+            if (existing != null) {
+                existing.setStringValue(canonicalValue);
+                toSave.add(existing);
+            } else {
+                toSave.add(new PersonAdditionalFieldValue(person, definition, canonicalValue));
+            }
+        }
+        return additionalFieldValueRepository.saveAll(toSave);
+    }
+
+    private Map<AdditionalFieldDefinition, String> resolveAdditionalFields(Map<String, String> requestedFields) {
+        if (requestedFields == null || requestedFields.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<String, String> normalizedInput = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : requestedFields.entrySet()) {
+            String rawKey = entry.getKey();
+            if (rawKey == null || rawKey.isBlank()) {
+                throw new DomainValidationException("Additional field name must not be blank");
+            }
+            String normalizedKey = rawKey.trim().toLowerCase(Locale.ROOT);
+            if (normalizedInput.containsKey(normalizedKey)) {
+                throw new DomainValidationException("Duplicate additional field name: '" + normalizedKey + "'");
+            }
+            normalizedInput.put(normalizedKey, entry.getValue());
+        }
+
+        List<AdditionalFieldDefinition> definitions =
+                additionalFieldDefinitionRepository.findByNameInIgnoreCase(normalizedInput.keySet());
+        Map<String, AdditionalFieldDefinition> definitionsByName = definitions.stream()
+                .collect(Collectors.toMap(
+                        def -> def.getName().toLowerCase(Locale.ROOT), Function.identity()));
+
+        List<String> unknownFields = normalizedInput.keySet().stream()
+                .filter(key -> !definitionsByName.containsKey(key))
+                .toList();
+        if (!unknownFields.isEmpty()) {
+            throw new DomainValidationException(
+                    "Unknown additional field(s): " + String.join(", ", unknownFields));
+        }
+
+        Map<AdditionalFieldDefinition, String> resolved = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : normalizedInput.entrySet()) {
+            AdditionalFieldDefinition definition = definitionsByName.get(entry.getKey());
+            AdditionalFieldValue typedValue =
+                    AdditionalFieldValue.parse(definition.getFieldType(), definition.getName(), entry.getValue());
+            resolved.put(definition, typedValue.toDatabaseString());
+        }
+        return resolved;
+    }
+}
