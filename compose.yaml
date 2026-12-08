@@ -32,6 +32,10 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-familytree}
       DB_USERNAME: ${POSTGRES_USER:-familytree}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-familytree}
+      PHOTO_STORAGE_DIR: /data/photos
+    volumes:
+      - familytree_photos:/data/photos
 
 volumes:
   familytree_pgdata:
+  familytree_photos:

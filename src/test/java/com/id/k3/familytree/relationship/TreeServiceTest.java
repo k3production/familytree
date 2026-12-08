@@ -13,6 +13,8 @@ import com.id.k3.familytree.person.PersonRepository;
 import com.id.k3.familytree.person.PersonSex;
 import com.id.k3.familytree.relationship.dto.FamilyTreeResponse;
 import com.id.k3.familytree.relationship.dto.PersonTreeNodeDto;
+import com.id.k3.familytree.security.PiiAuditLogger;
+import com.id.k3.familytree.security.PiiMaskingService;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -37,6 +39,9 @@ class TreeServiceTest {
     @Mock
     private PartnershipRelationshipRepository partnershipRepository;
 
+    @Mock
+    private PiiAuditLogger piiAuditLogger;
+
     private TreeService treeService;
 
     @BeforeEach
@@ -44,7 +49,13 @@ class TreeServiceTest {
         RelationshipMapper mapper = Mappers.getMapper(RelationshipMapper.class);
         TreeProperties properties = new TreeProperties(2, 2, 5);
         treeService = new TreeService(
-                personRepository, parentChildRepository, partnershipRepository, mapper, properties);
+                personRepository,
+                parentChildRepository,
+                partnershipRepository,
+                mapper,
+                properties,
+                new PiiMaskingService(),
+                piiAuditLogger);
     }
 
     @Test

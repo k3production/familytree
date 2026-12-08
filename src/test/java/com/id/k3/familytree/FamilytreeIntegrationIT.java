@@ -16,12 +16,14 @@ import com.id.k3.familytree.person.PersonAdditionalFieldValueRepository;
 import com.id.k3.familytree.person.PersonRepository;
 import com.id.k3.familytree.relationship.ParentChildRelationshipRepository;
 import com.id.k3.familytree.relationship.PartnershipRelationshipRepository;
+import com.id.k3.familytree.user.AppUserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -61,18 +63,28 @@ class FamilytreeIntegrationIT {
     @Autowired
     private AdditionalFieldDefinitionRepository additionalFieldDefinitionRepository;
 
+    @Autowired
+    private AppUserRepository userRepository;
+
+    private String adminBearerToken;
+
     @BeforeEach
-    void cleanDatabase() {
+    void cleanDatabase() throws Exception {
         partnershipRepository.deleteAll();
         parentChildRepository.deleteAll();
         additionalFieldValueRepository.deleteAll();
         personRepository.deleteAll();
         additionalFieldDefinitionRepository.deleteAll();
+        userRepository.findAll().stream()
+                .filter(user -> !"admin".equals(user.getUsername()))
+                .forEach(userRepository::delete);
+        adminBearerToken = "Bearer " + loginAndGetToken("admin", "admin123");
     }
 
     @Test
     void additionalFieldsAndPersonCrudAndSearchEndToEnd() throws Exception {
         mockMvc.perform(post("/additional-fields")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -84,6 +96,7 @@ class FamilytreeIntegrationIT {
                 .andExpect(status().isCreated());
 
         mockMvc.perform(post("/additional-fields")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -95,6 +108,7 @@ class FamilytreeIntegrationIT {
                 .andExpect(status().isConflict());
 
         mockMvc.perform(post("/additional-fields")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -106,6 +120,7 @@ class FamilytreeIntegrationIT {
                 .andExpect(status().isCreated());
 
         mockMvc.perform(post("/additional-fields")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -127,7 +142,7 @@ class FamilytreeIntegrationIT {
                 {"occupation": "Architect", "height_cm": "172.5", "graduation_date": "2005-08-17"}
                 """);
 
-        mockMvc.perform(get("/persons/{id}", personId))
+        mockMvc.perform(get("/persons/{id}", personId).header(HttpHeaders.AUTHORIZATION, adminBearerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fullName").value("Made Diaz Dwiastamika"))
                 .andExpect(jsonPath("$.additionalFields.length()").value(3))
@@ -139,6 +154,7 @@ class FamilytreeIntegrationIT {
                 .andExpect(jsonPath("$.additionalFields[2].value").value("Architect"));
 
         mockMvc.perform(put("/persons/{id}", personId)
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -158,10 +174,15 @@ class FamilytreeIntegrationIT {
                 .andExpect(jsonPath("$.additionalFields.length()").value(1))
                 .andExpect(jsonPath("$.additionalFields[0].value").value("Principal Architect"));
 
-        mockMvc.perform(get("/persons")
-                        .param("fullName", "diaz")
-                        .param("fieldName", "occupation")
-                        .param("fieldValue", "principal"))
+        mockMvc.perform(post("/persons/search")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "diaz",
+                                  "alias": "diaz"
+                                }
+                                """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].id").value(personId));
@@ -185,11 +206,12 @@ class FamilytreeIntegrationIT {
         createParentChild(root, child);
         createParentChild(exSpouse, child);
 
-        mockMvc.perform(get("/persons/{id}/parents", root))
+        mockMvc.perform(get("/persons/{id}/parents", root).header(HttpHeaders.AUTHORIZATION, adminBearerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3));
 
         mockMvc.perform(post("/relationships/parent-child")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"parentId": %d, "childId": %d}
@@ -199,6 +221,7 @@ class FamilytreeIntegrationIT {
 
         long exPartnershipId = createPartnership(root, exSpouse, "SPOUSE", "2016-01-01");
         mockMvc.perform(patch("/relationships/partnerships/{id}", exPartnershipId)
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -212,8 +235,10 @@ class FamilytreeIntegrationIT {
 
         createPartnership(root, spouse, "SPOUSE", "2022-05-01");
 
-        MvcResult treeResult = mockMvc.perform(
-                        get("/persons/{id}/tree", root).param("upDepth", "2").param("downDepth", "2"))
+        MvcResult treeResult = mockMvc.perform(get("/persons/{id}/tree", root)
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
+                        .param("upDepth", "2")
+                        .param("downDepth", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rootPersonId").value(root))
                 .andExpect(jsonPath("$.nodes.length()").value(8))
@@ -225,8 +250,129 @@ class FamilytreeIntegrationIT {
         assertThat(treeJson.get("nodes").get(0).get("generationOffset").asInt()).isEqualTo(-2);
         assertThat(treeJson.get("nodes").get(0).get("id").asLong()).isEqualTo(grandparent);
 
-        mockMvc.perform(delete("/persons/{id}", grandparent)).andExpect(status().isNoContent());
+        mockMvc.perform(delete("/persons/{id}", grandparent).header(HttpHeaders.AUTHORIZATION, adminBearerToken))
+                .andExpect(status().isNoContent());
         assertThat(personRepository.existsById(grandparent)).isFalse();
+    }
+
+    @Test
+    void jwtAuthenticationAndPerUserReadWriteControllerAccessEndToEnd() throws Exception {
+        mockMvc.perform(post("/persons/search").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+
+        MvcResult createdUserResult = mockMvc.perform(post("/users")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "family_member",
+                                  "password": "memberPassword123",
+                                  "fullName": "Family Member",
+                                  "email": "member@familytree.local",
+                                  "role": "USER",
+                                  "controllerAccess": {
+                                    "PERSON": "READ",
+                                    "TREE": "READ"
+                                  }
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long userId = objectMapper
+                .readTree(createdUserResult.getResponse().getContentAsString())
+                .get("id")
+                .asLong();
+
+        String userBearer = "Bearer " + loginAndGetToken("family_member", "memberPassword123");
+
+        mockMvc.perform(get("/auth/me").header(HttpHeaders.AUTHORIZATION, userBearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("family_member"));
+
+        mockMvc.perform(post("/persons/search")
+                        .header(HttpHeaders.AUTHORIZATION, userBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/persons")
+                        .header(HttpHeaders.AUTHORIZATION, userBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Blocked Create",
+                                  "dateOfBirth": "1990-01-01",
+                                  "placeOfBirth": "Denpasar"
+                                }
+                                """))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/additional-fields").header(HttpHeaders.AUTHORIZATION, userBearer))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/users").header(HttpHeaders.AUTHORIZATION, userBearer))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/users/{id}/controller-access", userId)
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "controllerAccess": {
+                                    "PERSON": "READ_WRITE",
+                                    "TREE": "READ"
+                                  }
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/persons")
+                        .header(HttpHeaders.AUTHORIZATION, userBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Allowed Create",
+                                  "dateOfBirth": "1990-01-01",
+                                  "placeOfBirth": "Denpasar"
+                                }
+                                """))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(put("/users/{id}", userId)
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Family Member",
+                                  "email": "member@familytree.local",
+                                  "role": "USER",
+                                  "enabled": false,
+                                  "controllerAccess": {
+                                    "PERSON": "READ_WRITE"
+                                  }
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/persons/search")
+                        .header(HttpHeaders.AUTHORIZATION, userBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private String loginAndGetToken(String username, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "%s",
+                                  "password": "%s"
+                                }
+                                """.formatted(username, password)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("accessToken").asText();
     }
 
     private long createPerson(
@@ -258,6 +404,7 @@ class FamilytreeIntegrationIT {
                         additionalFieldsJson == null ? "null" : additionalFieldsJson);
 
         MvcResult result = mockMvc.perform(post("/persons")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
@@ -267,6 +414,7 @@ class FamilytreeIntegrationIT {
 
     private void createParentChild(long parentId, long childId) throws Exception {
         mockMvc.perform(post("/relationships/parent-child")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"parentId": %d, "childId": %d}
@@ -276,6 +424,7 @@ class FamilytreeIntegrationIT {
 
     private long createPartnership(long personAId, long personBId, String status, String startDate) throws Exception {
         MvcResult result = mockMvc.perform(post("/relationships/partnerships")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {

@@ -6,6 +6,7 @@ import com.id.k3.familytree.person.dto.CreatePersonRequest;
 import com.id.k3.familytree.person.dto.PersonAdditionalFieldDto;
 import com.id.k3.familytree.person.dto.PersonResponse;
 import com.id.k3.familytree.person.dto.UpdatePersonRequest;
+import com.id.k3.familytree.photo.dto.PersonPhotoResponse;
 import java.util.List;
 import org.mapstruct.BeanMapping;
 import org.mapstruct.Mapper;
@@ -25,7 +26,11 @@ public interface PersonMapper {
     void updateEntity(UpdatePersonRequest request, @MappingTarget Person person);
 
     @Mapping(target = "additionalFields", source = "additionalFields")
-    PersonResponse toResponse(Person person, List<PersonAdditionalFieldDto> additionalFields);
+    @Mapping(target = "photos", source = "photos")
+    PersonResponse toResponse(
+            Person person,
+            List<PersonAdditionalFieldDto> additionalFields,
+            List<PersonPhotoResponse> photos);
 
     default PersonAdditionalFieldDto toAdditionalFieldDto(PersonAdditionalFieldValue entity) {
         AdditionalFieldDefinition definition = entity.getFieldDefinition();

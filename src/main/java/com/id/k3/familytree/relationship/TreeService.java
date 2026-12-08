@@ -9,6 +9,8 @@ import com.id.k3.familytree.relationship.dto.FamilyTreeResponse;
 import com.id.k3.familytree.relationship.dto.ParentChildEdgeDto;
 import com.id.k3.familytree.relationship.dto.PartnershipEdgeDto;
 import com.id.k3.familytree.relationship.dto.PersonTreeNodeDto;
+import com.id.k3.familytree.security.PiiAuditLogger;
+import com.id.k3.familytree.security.PiiMaskingService;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -31,6 +33,8 @@ public class TreeService {
     private final PartnershipRelationshipRepository partnershipRepository;
     private final RelationshipMapper relationshipMapper;
     private final TreeProperties treeProperties;
+    private final PiiMaskingService piiMaskingService;
+    private final PiiAuditLogger piiAuditLogger;
 
     @Transactional(readOnly = true)
     public FamilyTreeResponse getFamilyTree(Long rootPersonId, Integer requestedUpDepth, Integer requestedDownDepth) {
@@ -53,8 +57,11 @@ public class TreeService {
         List<PersonTreeNodeDto> nodes = personsById.values().stream()
                 .sorted(Comparator.comparingInt((Person p) -> generationById.get(p.getId()))
                         .thenComparing(Person::getId))
-                .map(person -> relationshipMapper.toTreeNode(person, generationById.get(person.getId())))
+                .map(person -> piiMaskingService.mask(
+                        relationshipMapper.toTreeNode(person, generationById.get(person.getId()))))
                 .toList();
+
+        piiAuditLogger.logTreeAccess(rootPersonId, personsById.keySet());
 
         List<ParentChildEdgeDto> parentChildEdges =
                 parentChildRepository.findEdgesWithinPersonIds(personsById.keySet()).stream()

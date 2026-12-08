@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.id.k3.familytree.common.DomainValidationException;
+import com.id.k3.familytree.config.SecurityConfig;
 import com.id.k3.familytree.person.PersonSex;
 import com.id.k3.familytree.relationship.dto.CreateParentChildRequest;
 import com.id.k3.familytree.relationship.dto.CreatePartnershipRequest;
@@ -24,16 +25,23 @@ import com.id.k3.familytree.relationship.dto.PartnershipEdgeDto;
 import com.id.k3.familytree.relationship.dto.PartnershipResponse;
 import com.id.k3.familytree.relationship.dto.PersonTreeNodeDto;
 import com.id.k3.familytree.relationship.dto.UpdatePartnershipRequest;
+import com.id.k3.familytree.security.AppJwtAuthenticationConverter;
+import com.id.k3.familytree.security.ProblemDetailSecurityHandlers;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithAnonymousUser;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = {RelationshipController.class, TreeController.class})
+@Import({SecurityConfig.class, ProblemDetailSecurityHandlers.class})
+@WithMockUser(roles = "ADMIN")
 class RelationshipControllerTest {
 
     @Autowired
@@ -44,6 +52,9 @@ class RelationshipControllerTest {
 
     @MockitoBean
     private TreeService treeService;
+
+    @MockitoBean
+    private AppJwtAuthenticationConverter appJwtAuthenticationConverter;
 
     @Test
     void parentChildCrudEndpointsWork() throws Exception {
@@ -133,9 +144,9 @@ class RelationshipControllerTest {
                 1,
                 List.of(
                         new PersonTreeNodeDto(
-                                1L, "Parent", LocalDate.of(1950, 1, 1), "Denpasar", PersonSex.M, null, -1),
+                                1L, "Parent", "1950-01-01", null, "Denpasar", PersonSex.M, null, -1),
                         new PersonTreeNodeDto(
-                                2L, "Root", LocalDate.of(1980, 1, 1), "Denpasar", PersonSex.M, null, 0)),
+                                2L, "Root", "1980-01-01", null, "Denpasar", PersonSex.M, null, 0)),
                 List.of(new ParentChildEdgeDto(10L, 1L, 2L)),
                 List.of(new PartnershipEdgeDto(20L, 2L, 3L, PartnershipStatus.SPOUSE, null, null)));
 
@@ -153,5 +164,30 @@ class RelationshipControllerTest {
         mockMvc.perform(get("/persons/2/tree").param("upDepth", "99"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Validation Error"));
+    }
+
+    @Test
+    @WithAnonymousUser
+    void unauthenticatedRequestsReturn401() throws Exception {
+        mockMvc.perform(get("/persons/2/tree")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(authorities = {"ROLE_USER", "ACCESS_RELATIONSHIP_READ"})
+    void relationshipReadUserCanReadParentsButCannotReadSiblingsWriteOrReadTree() throws Exception {
+        when(relationshipService.getParents(2L)).thenReturn(List.of());
+
+        mockMvc.perform(get("/persons/2/parents")).andExpect(status().isOk());
+        mockMvc.perform(get("/persons/2/siblings")).andExpect(status().isForbidden());
+        mockMvc.perform(delete("/relationships/parent-child/10")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/persons/2/tree")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(authorities = {"ROLE_USER", "ACCESS_RELATIONSHIP_READ", "ACCESS_PERSON_READ"})
+    void userWithRelationshipAndPersonReadCanReadSiblings() throws Exception {
+        when(relationshipService.getSiblings(2L)).thenReturn(List.of());
+
+        mockMvc.perform(get("/persons/2/siblings")).andExpect(status().isOk());
     }
 }

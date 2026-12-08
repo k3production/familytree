@@ -18,11 +18,15 @@ import com.id.k3.familytree.person.dto.CreatePersonRequest;
 import com.id.k3.familytree.person.dto.PersonResponse;
 import com.id.k3.familytree.person.dto.PersonSearchCriteria;
 import com.id.k3.familytree.person.dto.UpdatePersonRequest;
+import com.id.k3.familytree.photo.PersonPhotoService;
+import com.id.k3.familytree.security.PiiAuditLogger;
+import com.id.k3.familytree.security.PiiMaskingService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +38,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,13 +58,33 @@ class PersonServiceTest {
     @Mock
     private AdditionalFieldDefinitionRepository additionalFieldDefinitionRepository;
 
+    @Mock
+    private PersonPhotoService personPhotoService;
+
+    @Mock
+    private PiiAuditLogger piiAuditLogger;
+
     private PersonService personService;
 
     @BeforeEach
     void setUp() {
+        SecurityContextHolder.getContext()
+                .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                        "admin", "n/a", List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
         PersonMapper personMapper = Mappers.getMapper(PersonMapper.class);
         personService = new PersonService(
-                personRepository, additionalFieldValueRepository, additionalFieldDefinitionRepository, personMapper);
+                personRepository,
+                additionalFieldValueRepository,
+                additionalFieldDefinitionRepository,
+                personPhotoService,
+                personMapper,
+                new PiiMaskingService(),
+                piiAuditLogger);
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -63,6 +92,7 @@ class PersonServiceTest {
         CreatePersonRequest request = new CreatePersonRequest(
                 "  Ketut Pedungan Surata  ",
                 LocalDate.of(1944, 1, 16),
+                null,
                 "  Denpasar  ",
                 PersonSex.M,
                 "  ",
@@ -105,6 +135,7 @@ class PersonServiceTest {
         CreatePersonRequest request = new CreatePersonRequest(
                 "Made Diaz",
                 LocalDate.of(1983, 5, 28),
+                null,
                 "Denpasar",
                 PersonSex.M,
                 "Diaz",
@@ -134,26 +165,6 @@ class PersonServiceTest {
     }
 
     @Test
-    void searchRejectsInvertedDateRange() {
-        PersonSearchCriteria criteria = new PersonSearchCriteria(
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                LocalDate.of(2000, 1, 1),
-                LocalDate.of(1990, 1, 1),
-                null,
-                null);
-
-        assertThatThrownBy(() -> personService.search(criteria, PageRequest.of(0, 20)))
-                .isInstanceOf(DomainValidationException.class)
-                .hasMessageContaining("bornFrom");
-        verify(personRepository, never()).findAll(any(Specification.class), any(Pageable.class));
-    }
-
-    @Test
     void searchBatchLoadsAdditionalFieldsForPagedResults() {
         Person p1 = new Person("Person One", LocalDate.of(1980, 1, 1), "Jakarta", PersonSex.M, null, null);
         ReflectionTestUtils.setField(p1, "id", 1L);
@@ -169,9 +180,8 @@ class PersonServiceTest {
         when(additionalFieldValueRepository.findByPersonIdInOrderByPersonIdAscFieldDefinitionNameAsc(List.of(1L, 2L)))
                 .thenReturn(List.of(v1));
 
-        Page<PersonResponse> result = personService.search(
-                new PersonSearchCriteria("Person", null, null, null, null, null, null, null, null, null),
-                PageRequest.of(0, 10));
+        Page<PersonResponse> result =
+                personService.search(new PersonSearchCriteria("Person", null), PageRequest.of(0, 10));
 
         assertThat(result.getTotalElements()).isEqualTo(2);
         assertThat(result.getContent().get(0).additionalFields()).hasSize(1);
@@ -202,6 +212,7 @@ class PersonServiceTest {
         UpdatePersonRequest request = new UpdatePersonRequest(
                 "New Name",
                 LocalDate.of(1981, 3, 4),
+                null,
                 "New City",
                 PersonSex.F,
                 null,
@@ -231,15 +242,17 @@ class PersonServiceTest {
     }
 
     @Test
-    void deleteRemovesExistingAndThrowsWhenMissing() {
+    void deleteRemovesExistingSchedulesPhotoCleanupAndThrowsWhenMissing() {
         when(personRepository.existsById(eq(7L))).thenReturn(true);
         when(personRepository.existsById(eq(8L))).thenReturn(false);
 
         personService.delete(7L);
+        verify(personPhotoService).scheduleCleanupForPerson(7L);
         verify(personRepository).deleteById(7L);
 
         assertThatThrownBy(() -> personService.delete(8L))
                 .isInstanceOf(ResourceNotFoundException.class);
+        verify(personPhotoService, never()).scheduleCleanupForPerson(8L);
         verify(personRepository, never()).deleteById(8L);
     }
 
@@ -247,8 +260,7 @@ class PersonServiceTest {
     void searchPassesCriteriaToRepository() {
         when(personRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(Page.empty());
 
-        PersonSearchCriteria criteria = new PersonSearchCriteria(
-                "Surata", null, "Bali", null, PersonSex.M, null, null, null, null, null);
+        PersonSearchCriteria criteria = new PersonSearchCriteria("Surata", "Ketut");
         PageRequest pageable = PageRequest.of(0, 5);
 
         Page<PersonResponse> empty = personService.search(criteria, pageable);
@@ -257,5 +269,177 @@ class PersonServiceTest {
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
         verify(personRepository).findAll(any(Specification.class), pageableCaptor.capture());
         assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(5);
+    }
+
+    @Test
+    void getByIdMasksPiiForLivingPersonOmitsPhotosWithoutPhotoReadAndAuditsRead() {
+        SecurityContextHolder.getContext()
+                .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                        "viewer",
+                        "n/a",
+                        List.of(
+                                new SimpleGrantedAuthority("ROLE_USER"),
+                                new SimpleGrantedAuthority("ACCESS_PERSON_READ"))));
+        LocalDate dob = LocalDate.now().minusYears(30).plusDays(1);
+        Person person = new Person(
+                "Ketut Surata", dob, "Denpasar", PersonSex.M, "Surata", "Jl. Merdeka 10");
+        ReflectionTestUtils.setField(person, "id", 12L);
+        when(personRepository.findById(12L)).thenReturn(Optional.of(person));
+        when(additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(12L))
+                .thenReturn(List.of());
+
+        PersonResponse response = personService.getById(12L);
+
+        assertThat(response.dateOfBirth()).isEqualTo(String.valueOf(dob.getYear()));
+        assertThat(response.dateOfDeath()).isNull();
+        assertThat(response.address()).isEqualTo(PiiMaskingService.MASKED_ADDRESS);
+        assertThat(response.photos()).isEmpty();
+        verify(personPhotoService, never()).findPhotosByPersonId(12L);
+        verify(piiAuditLogger).logPersonAccess("READ", 12L);
+    }
+
+    @Test
+    void getByIdDoesNotMaskDeceasedPersonForStandardUser() {
+        SecurityContextHolder.getContext()
+                .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                        "viewer",
+                        "n/a",
+                        List.of(
+                                new SimpleGrantedAuthority("ROLE_USER"),
+                                new SimpleGrantedAuthority("ACCESS_PERSON_READ"))));
+        Person ancestor = new Person(
+                "Ancestor",
+                LocalDate.of(1920, 4, 12),
+                LocalDate.of(1998, 9, 1),
+                "Denpasar",
+                PersonSex.M,
+                null,
+                "Jl. Veteran 5");
+        ReflectionTestUtils.setField(ancestor, "id", 15L);
+        when(personRepository.findById(15L)).thenReturn(Optional.of(ancestor));
+        when(additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(15L))
+                .thenReturn(List.of());
+
+        PersonResponse response = personService.getById(15L);
+
+        assertThat(response.dateOfBirth()).isEqualTo("1920-04-12");
+        assertThat(response.dateOfDeath()).isEqualTo(LocalDate.of(1998, 9, 1));
+        assertThat(response.address()).isEqualTo("Jl. Veteran 5");
+    }
+
+    @Test
+    void createRejectsDateOfDeathBeforeDateOfBirth() {
+        CreatePersonRequest request = new CreatePersonRequest(
+                "Invalid Dates",
+                LocalDate.of(1990, 5, 10),
+                LocalDate.of(1989, 5, 10),
+                "Denpasar",
+                PersonSex.M,
+                null,
+                null,
+                null);
+
+        assertThatThrownBy(() -> personService.create(request))
+                .isInstanceOf(DomainValidationException.class)
+                .hasMessageContaining("dateOfDeath");
+    }
+
+    @Test
+    void updateRequiresPersonPiiWriteWhenModifyingPiiColumns() {
+        SecurityContextHolder.getContext()
+                .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                        "editor",
+                        "n/a",
+                        List.of(
+                                new SimpleGrantedAuthority("ROLE_USER"),
+                                new SimpleGrantedAuthority("ACCESS_PERSON_WRITE"))));
+        Person existing = new Person(
+                "Old Name", LocalDate.of(1980, 1, 1), "Old City", PersonSex.M, "Old", "Old St");
+        ReflectionTestUtils.setField(existing, "id", 20L);
+        when(personRepository.findById(20L)).thenReturn(Optional.of(existing));
+
+        UpdatePersonRequest changeAddress = new UpdatePersonRequest(
+                "Old Name", LocalDate.of(1980, 1, 1), null, "Old City", PersonSex.M, "Old", "New St", null);
+        assertThatThrownBy(() -> personService.update(20L, changeAddress))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("ACCESS_PERSON_PII_WRITE");
+
+        UpdatePersonRequest changeDob = new UpdatePersonRequest(
+                "Old Name", LocalDate.of(1980, 2, 2), null, "Old City", PersonSex.M, "Old", "Old St", null);
+        assertThatThrownBy(() -> personService.update(20L, changeDob))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("ACCESS_PERSON_PII_WRITE");
+
+        // Updating non-PII fields with unchanged dateOfBirth and address succeeds
+        when(personRepository.save(existing)).thenReturn(existing);
+        when(additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(20L))
+                .thenReturn(List.of());
+        UpdatePersonRequest nonPiiOnly = new UpdatePersonRequest(
+                "Updated Name", LocalDate.of(1980, 1, 1), null, "New City", PersonSex.M, "New Alias", "Old St", null);
+        PersonResponse updated = personService.update(20L, nonPiiOnly);
+        assertThat(updated.fullName()).isEqualTo("Updated Name");
+        assertThat(updated.placeOfBirth()).isEqualTo("New City");
+    }
+
+    @Test
+    void updateAllowsPiiChangesWithPersonPiiWriteAuthority() {
+        SecurityContextHolder.getContext()
+                .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                        "pii_editor",
+                        "n/a",
+                        List.of(
+                                new SimpleGrantedAuthority("ROLE_USER"),
+                                new SimpleGrantedAuthority("ACCESS_PERSON_WRITE"),
+                                new SimpleGrantedAuthority("ACCESS_PERSON_PII_WRITE"))));
+        Person existing = new Person(
+                "Old Name", LocalDate.of(1980, 1, 1), "Old City", PersonSex.M, "Old", "Old St");
+        ReflectionTestUtils.setField(existing, "id", 21L);
+        when(personRepository.findById(21L)).thenReturn(Optional.of(existing));
+        when(personRepository.save(existing)).thenReturn(existing);
+        when(additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(21L))
+                .thenReturn(List.of());
+
+        UpdatePersonRequest request = new UpdatePersonRequest(
+                "Old Name", LocalDate.of(1981, 2, 3), null, "Old City", PersonSex.M, "Old", "New St", null);
+        personService.update(21L, request);
+
+        assertThat(existing.getDateOfBirth()).isEqualTo(LocalDate.of(1981, 2, 3));
+        assertThat(existing.getAddress()).isEqualTo("New St");
+    }
+
+    @Test
+    void searchWhitelistsSortFieldsUnlessCallerCanReadFullPii() {
+        SecurityContextHolder.getContext()
+                .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                        "viewer",
+                        "n/a",
+                        List.of(
+                                new SimpleGrantedAuthority("ROLE_USER"),
+                                new SimpleGrantedAuthority("ACCESS_PERSON_READ"))));
+
+        assertThatThrownBy(() -> personService.search(
+                        new PersonSearchCriteria(null, null), PageRequest.of(0, 10, Sort.by("address"))))
+                .isInstanceOf(DomainValidationException.class)
+                .hasMessageContaining("address");
+
+        assertThatThrownBy(() -> personService.search(
+                        new PersonSearchCriteria(null, null), PageRequest.of(0, 10, Sort.by("dateOfBirth"))))
+                .isInstanceOf(DomainValidationException.class)
+                .hasMessageContaining("dateOfBirth");
+
+        when(personRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(Page.empty());
+        personService.search(new PersonSearchCriteria(null, null), PageRequest.of(0, 10, Sort.by("fullName")));
+
+        // Privileged caller with ACCESS_PERSON_PII_READ can sort by PII fields
+        SecurityContextHolder.getContext()
+                .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                        "pii_viewer",
+                        "n/a",
+                        List.of(
+                                new SimpleGrantedAuthority("ROLE_USER"),
+                                new SimpleGrantedAuthority("ACCESS_PERSON_READ"),
+                                new SimpleGrantedAuthority("ACCESS_PERSON_PII_READ"))));
+        personService.search(
+                new PersonSearchCriteria(null, null), PageRequest.of(0, 10, Sort.by("dateOfBirth", "address")));
     }
 }

@@ -1,0 +1,19 @@
+# TODO — Pre-Deployment Checklist
+
+## High-Priority Infrastructure Gaps (Fix Before Deploying)
+
+- [ ] **Remove hardcoded dev secret fallbacks and require production env vars**
+  - Wire `JWT_SECRET`, `BOOTSTRAP_ADMIN_USERNAME`, and `BOOTSTRAP_ADMIN_PASSWORD` into `compose.yaml` using required variable syntax (e.g., `${JWT_SECRET:?required}`, `${BOOTSTRAP_ADMIN_PASSWORD:?required}`) so containers fail fast instead of falling back to defaults.
+  - Remove default fallbacks for `JWT_SECRET` and `BOOTSTRAP_ADMIN_PASSWORD` in `src/main/resources/application-postgres.yml` (or a dedicated `prod` profile) so known repo secrets (`familytree-local-dev-jwt-secret-...`, `admin123`, `POSTGRES_PASSWORD=familytree`) can never be used outside local dev.
+
+- [ ] **Restrict exposed network ports and enforce TLS**
+  - Remove public port mapping for PostgreSQL in `compose.yaml` (or bind to `127.0.0.1:${POSTGRES_PORT:-5432}:5432`) so port `5432` is never exposed on `0.0.0.0`.
+  - Bind the Spring Boot app port to `127.0.0.1:${APP_PORT:-8080}:8080` and serve traffic behind a TLS-terminating reverse proxy (e.g., Caddy or Nginx) or a private mesh/tunnel (e.g., Tailscale or Cloudflare Tunnel).
+
+- [ ] **Enable encryption at rest and automated encrypted backups**
+  - Enable full-disk/volume encryption on the host storing `familytree_pgdata` and `familytree_photos`.
+  - Configure scheduled, encrypted off-site backups (e.g., `restic` or `age`) covering `pg_dump` database snapshots and `/data/photos`.
+
+- [ ] **Add rate limiting on `POST /auth/login` via reverse proxy / edge**
+  - Enforce per-IP request rate limiting (e.g., Nginx `limit_req_zone`/`limit_req`, Caddy rate-limit module, or Cloudflare WAF rule) on `POST /auth/login` returning `429 Too Many Requests` to protect against brute-force and BCrypt DoS before traffic reaches the JVM.
+  - If the application later needs the real client IP behind the proxy (e.g., for audit logs or app-level rate limiting), configure `server.forward-headers-strategy=native` (or `framework`) rather than reading `X-Forwarded-For` directly.

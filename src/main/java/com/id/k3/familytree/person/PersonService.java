@@ -10,6 +10,11 @@ import com.id.k3.familytree.person.dto.PersonAdditionalFieldDto;
 import com.id.k3.familytree.person.dto.PersonResponse;
 import com.id.k3.familytree.person.dto.PersonSearchCriteria;
 import com.id.k3.familytree.person.dto.UpdatePersonRequest;
+import com.id.k3.familytree.photo.PersonPhotoService;
+import com.id.k3.familytree.photo.dto.PersonPhotoResponse;
+import com.id.k3.familytree.security.PiiAuditLogger;
+import com.id.k3.familytree.security.PiiMaskingService;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -17,12 +22,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,13 +43,21 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PersonService {
 
+    private static final Set<String> STANDARD_SORT_FIELDS = Set.of("id", "fullName", "alias");
+    private static final Set<String> FULL_PII_SORT_FIELDS = Set.of(
+            "id", "fullName", "alias", "dateOfBirth", "dateOfDeath", "placeOfBirth", "sex", "address");
+
     private final PersonRepository personRepository;
     private final PersonAdditionalFieldValueRepository additionalFieldValueRepository;
     private final AdditionalFieldDefinitionRepository additionalFieldDefinitionRepository;
+    private final PersonPhotoService personPhotoService;
     private final PersonMapper personMapper;
+    private final PiiMaskingService piiMaskingService;
+    private final PiiAuditLogger piiAuditLogger;
 
     @Transactional
     public PersonResponse create(CreatePersonRequest request) {
+        validateLifeDates(request.dateOfBirth(), request.dateOfDeath());
         Person person = personMapper.toEntity(request);
         normalizePersonFields(person);
         Person saved = personRepository.save(person);
@@ -48,8 +65,9 @@ public class PersonService {
         List<PersonAdditionalFieldValue> savedFields =
                 syncAdditionalFields(saved, request.additionalFields(), List.of());
 
+        piiAuditLogger.logPersonAccess("CREATE", saved.getId());
         log.info("Created person personId={}", saved.getId());
-        return toResponse(saved, savedFields);
+        return toResponse(saved, savedFields, List.of());
     }
 
     @Transactional(readOnly = true)
@@ -57,28 +75,32 @@ public class PersonService {
         Person person = findPersonOrThrow(id);
         List<PersonAdditionalFieldValue> fields =
                 additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(id);
-        return toResponse(person, fields);
+        List<PersonPhotoResponse> photos =
+                piiMaskingService.canReadPhotos() ? personPhotoService.findPhotosByPersonId(id) : List.of();
+        piiAuditLogger.logPersonAccess("READ", id);
+        return toResponse(person, fields, photos);
     }
 
     @Transactional(readOnly = true)
     public Page<PersonResponse> search(PersonSearchCriteria criteria, Pageable pageable) {
-        if (criteria != null
-                && criteria.bornFrom() != null
-                && criteria.bornTo() != null
-                && criteria.bornFrom().isAfter(criteria.bornTo())) {
-            throw new DomainValidationException("bornFrom must not be after bornTo");
-        }
-
+        validateSort(pageable);
         Page<Person> page = personRepository.findAll(PersonSpecifications.matchesCriteria(criteria), pageable);
         if (page.isEmpty()) {
-            return page.map(person -> personMapper.toResponse(person, List.of()));
+            piiAuditLogger.logPersonBatchAccess("SEARCH", List.of());
+            return page.map(person -> piiMaskingService.mask(personMapper.toResponse(person, List.of(), List.of())));
         }
 
-        Map<Long, List<PersonAdditionalFieldDto>> fieldsByPersonId =
-                loadAdditionalFieldsByPersonIds(page.getContent());
+        List<Long> personIds = page.getContent().stream().map(Person::getId).toList();
+        piiAuditLogger.logPersonBatchAccess("SEARCH", personIds);
+        Map<Long, List<PersonAdditionalFieldDto>> fieldsByPersonId = loadAdditionalFieldsByPersonIds(personIds);
+        Map<Long, List<PersonPhotoResponse>> photosByPersonId = piiMaskingService.canReadPhotos()
+                ? personPhotoService.findPhotosByPersonIds(personIds)
+                : Map.of();
 
-        return page.map(person -> personMapper.toResponse(
-                person, fieldsByPersonId.getOrDefault(person.getId(), List.of())));
+        return page.map(person -> piiMaskingService.mask(personMapper.toResponse(
+                person,
+                fieldsByPersonId.getOrDefault(person.getId(), List.of()),
+                photosByPersonId.getOrDefault(person.getId(), List.of()))));
     }
 
     @Transactional(readOnly = true)
@@ -92,15 +114,21 @@ public class PersonService {
         if (persons.isEmpty()) {
             return List.of();
         }
-        Map<Long, List<PersonAdditionalFieldDto>> fieldsByPersonId = loadAdditionalFieldsByPersonIds(persons);
+        List<Long> personIds = persons.stream().map(Person::getId).toList();
+        piiAuditLogger.logPersonBatchAccess("BATCH_READ", personIds);
+        Map<Long, List<PersonAdditionalFieldDto>> fieldsByPersonId = loadAdditionalFieldsByPersonIds(personIds);
+        Map<Long, List<PersonPhotoResponse>> photosByPersonId = piiMaskingService.canReadPhotos()
+                ? personPhotoService.findPhotosByPersonIds(personIds)
+                : Map.of();
         return persons.stream()
-                .map(person -> personMapper.toResponse(
-                        person, fieldsByPersonId.getOrDefault(person.getId(), List.of())))
+                .map(person -> piiMaskingService.mask(personMapper.toResponse(
+                        person,
+                        fieldsByPersonId.getOrDefault(person.getId(), List.of()),
+                        photosByPersonId.getOrDefault(person.getId(), List.of()))))
                 .toList();
     }
 
-    private Map<Long, List<PersonAdditionalFieldDto>> loadAdditionalFieldsByPersonIds(List<Person> persons) {
-        List<Long> personIds = persons.stream().map(Person::getId).toList();
+    private Map<Long, List<PersonAdditionalFieldDto>> loadAdditionalFieldsByPersonIds(List<Long> personIds) {
         return additionalFieldValueRepository
                 .findByPersonIdInOrderByPersonIdAscFieldDefinitionNameAsc(personIds)
                 .stream()
@@ -111,7 +139,9 @@ public class PersonService {
 
     @Transactional
     public PersonResponse update(Long id, UpdatePersonRequest request) {
+        validateLifeDates(request.dateOfBirth(), request.dateOfDeath());
         Person person = findPersonOrThrow(id);
+        enforcePiiWriteAuthorization(person, request);
         personMapper.updateEntity(request, person);
         normalizePersonFields(person);
         Person saved = personRepository.save(person);
@@ -120,9 +150,12 @@ public class PersonService {
                 additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(id);
         List<PersonAdditionalFieldValue> synced =
                 syncAdditionalFields(saved, request.additionalFields(), existing);
+        List<PersonPhotoResponse> photos =
+                piiMaskingService.canReadPhotos() ? personPhotoService.findPhotosByPersonId(id) : List.of();
 
+        piiAuditLogger.logPersonAccess("UPDATE", saved.getId());
         log.info("Updated person personId={}", saved.getId());
-        return toResponse(saved, synced);
+        return toResponse(saved, synced, photos);
     }
 
     @Transactional
@@ -130,7 +163,9 @@ public class PersonService {
         if (!personRepository.existsById(id)) {
             throw new ResourceNotFoundException("Person not found with id: " + id);
         }
+        personPhotoService.scheduleCleanupForPerson(id);
         personRepository.deleteById(id);
+        piiAuditLogger.logPersonAccess("DELETE", id);
         log.info("Deleted person personId={}", id);
     }
 
@@ -140,12 +175,41 @@ public class PersonService {
                 .orElseThrow(() -> new ResourceNotFoundException("Person not found with id: " + id));
     }
 
-    private PersonResponse toResponse(Person person, List<PersonAdditionalFieldValue> values) {
+    private PersonResponse toResponse(
+            Person person, List<PersonAdditionalFieldValue> values, List<PersonPhotoResponse> photos) {
         List<PersonAdditionalFieldDto> fieldDtos = values.stream()
                 .sorted(Comparator.comparing(value -> value.getFieldDefinition().getName()))
                 .map(personMapper::toAdditionalFieldDto)
                 .toList();
-        return personMapper.toResponse(person, fieldDtos);
+        return piiMaskingService.mask(personMapper.toResponse(person, fieldDtos, photos));
+    }
+
+    private void validateLifeDates(LocalDate dateOfBirth, LocalDate dateOfDeath) {
+        if (dateOfBirth != null && dateOfDeath != null && dateOfDeath.isBefore(dateOfBirth)) {
+            throw new DomainValidationException("dateOfDeath must not be before dateOfBirth");
+        }
+    }
+
+    private void enforcePiiWriteAuthorization(Person existing, UpdatePersonRequest request) {
+        String normalizedRequestedAddress = trimToNull(request.address());
+        boolean dobChanged = !Objects.equals(existing.getDateOfBirth(), request.dateOfBirth());
+        boolean addressChanged = !Objects.equals(existing.getAddress(), normalizedRequestedAddress);
+        if ((dobChanged || addressChanged) && !piiMaskingService.canWriteFullPii()) {
+            throw new AccessDeniedException(
+                    "Updating person PII fields (dateOfBirth, address) requires ACCESS_PERSON_PII_WRITE authority");
+        }
+    }
+
+    private void validateSort(Pageable pageable) {
+        if (pageable == null || pageable.getSort().isUnsorted()) {
+            return;
+        }
+        Set<String> allowedFields = piiMaskingService.canReadFullPii() ? FULL_PII_SORT_FIELDS : STANDARD_SORT_FIELDS;
+        for (Sort.Order order : pageable.getSort()) {
+            if (!allowedFields.contains(order.getProperty())) {
+                throw new DomainValidationException("Sorting by field '" + order.getProperty() + "' is not allowed");
+            }
+        }
     }
 
     private void normalizePersonFields(Person person) {

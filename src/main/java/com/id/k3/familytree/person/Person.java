@@ -27,6 +27,9 @@ public class Person {
     @Column(name = "date_of_birth", nullable = false)
     private LocalDate dateOfBirth;
 
+    @Column(name = "date_of_death")
+    private LocalDate dateOfDeath;
+
     @Column(name = "place_of_birth", nullable = false, length = 255)
     private String placeOfBirth;
 
@@ -49,8 +52,20 @@ public class Person {
             PersonSex sex,
             String alias,
             String address) {
+        this(fullName, dateOfBirth, null, placeOfBirth, sex, alias, address);
+    }
+
+    public Person(
+            String fullName,
+            LocalDate dateOfBirth,
+            LocalDate dateOfDeath,
+            String placeOfBirth,
+            PersonSex sex,
+            String alias,
+            String address) {
         this.fullName = fullName;
         this.dateOfBirth = dateOfBirth;
+        this.dateOfDeath = dateOfDeath;
         this.placeOfBirth = placeOfBirth;
         this.sex = sex;
         this.alias = alias;
@@ -75,6 +90,14 @@ public class Person {
 
     public void setDateOfBirth(LocalDate dateOfBirth) {
         this.dateOfBirth = dateOfBirth;
+    }
+
+    public LocalDate getDateOfDeath() {
+        return dateOfDeath;
+    }
+
+    public void setDateOfDeath(LocalDate dateOfDeath) {
+        this.dateOfDeath = dateOfDeath;
     }
 
     public String getPlaceOfBirth() {

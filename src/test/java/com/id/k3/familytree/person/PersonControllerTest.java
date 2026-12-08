@@ -14,26 +14,35 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.id.k3.familytree.additionalfield.AdditionalFieldType;
+import com.id.k3.familytree.common.DomainValidationException;
 import com.id.k3.familytree.common.ResourceNotFoundException;
+import com.id.k3.familytree.config.SecurityConfig;
 import com.id.k3.familytree.person.dto.CreatePersonRequest;
 import com.id.k3.familytree.person.dto.PersonAdditionalFieldDto;
 import com.id.k3.familytree.person.dto.PersonResponse;
 import com.id.k3.familytree.person.dto.PersonSearchCriteria;
 import com.id.k3.familytree.person.dto.UpdatePersonRequest;
+import com.id.k3.familytree.security.AppJwtAuthenticationConverter;
+import com.id.k3.familytree.security.ProblemDetailSecurityHandlers;
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.test.context.support.WithAnonymousUser;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = PersonController.class)
+@Import({SecurityConfig.class, ProblemDetailSecurityHandlers.class})
+@WithMockUser(roles = "ADMIN")
 class PersonControllerTest {
 
     @Autowired
@@ -42,18 +51,23 @@ class PersonControllerTest {
     @MockitoBean
     private PersonService personService;
 
+    @MockitoBean
+    private AppJwtAuthenticationConverter appJwtAuthenticationConverter;
+
     @Test
     void createReturns201WithLocationHeader() throws Exception {
         PersonResponse response = new PersonResponse(
                 10L,
                 "Ketut Pedungan Surata",
-                LocalDate.of(1944, 1, 16),
+                "1944-01-16",
+                null,
                 "Denpasar",
                 PersonSex.M,
                 "Surata",
                 "Jl. Merdeka 1",
                 List.of(new PersonAdditionalFieldDto(
-                        "height_cm", "Height", AdditionalFieldType.NUMBER, new BigDecimal("170"))));
+                        "height_cm", "Height", AdditionalFieldType.NUMBER, new BigDecimal("170"))),
+                List.of());
         when(personService.create(any(CreatePersonRequest.class))).thenReturn(response);
 
         mockMvc.perform(post("/persons")
@@ -105,42 +119,41 @@ class PersonControllerTest {
     }
 
     @Test
-    void searchBindsQueryCriteriaAndPageable() throws Exception {
+    void searchBindsJsonCriteriaAndPageable() throws Exception {
         PersonResponse item = new PersonResponse(
-                1L, "Putu Ady", LocalDate.of(1975, 10, 6), "Denpasar", PersonSex.M, "Ady", null, List.of());
+                1L, "Putu Ady", "1975-10-06", null, "Denpasar", PersonSex.M, "Ady", null, List.of(), List.of());
         when(personService.search(any(PersonSearchCriteria.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 20), 1));
 
-        mockMvc.perform(get("/persons")
-                        .param("fullName", "Putu")
-                        .param("sex", "M")
-                        .param("bornFrom", "1970-01-01")
-                        .param("bornTo", "1980-12-31"))
+        mockMvc.perform(post("/persons/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Putu",
+                                  "alias": "Ady"
+                                }
+                                """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(1))
                 .andExpect(jsonPath("$.content[0].fullName").value("Putu Ady"))
                 .andExpect(jsonPath("$.totalElements").value(1));
 
-        verify(personService)
-                .search(
-                        eq(new PersonSearchCriteria(
-                                "Putu",
-                                null,
-                                null,
-                                null,
-                                PersonSex.M,
-                                null,
-                                LocalDate.of(1970, 1, 1),
-                                LocalDate.of(1980, 12, 31),
-                                null,
-                                null)),
-                        any(Pageable.class));
+        verify(personService).search(eq(new PersonSearchCriteria("Putu", "Ady")), any(Pageable.class));
     }
 
     @Test
     void updateReturnsUpdatedPerson() throws Exception {
         PersonResponse updated = new PersonResponse(
-                3L, "Made Diaz", LocalDate.of(1983, 5, 28), "Gianyar", PersonSex.M, "Diaz", "Bali", List.of());
+                3L,
+                "Made Diaz",
+                "1983-05-28",
+                null,
+                "Gianyar",
+                PersonSex.M,
+                "Diaz",
+                "Bali",
+                List.of(),
+                List.of());
         when(personService.update(eq(3L), any(UpdatePersonRequest.class))).thenReturn(updated);
 
         mockMvc.perform(put("/persons/3")
@@ -169,5 +182,80 @@ class PersonControllerTest {
                 .delete(99L);
 
         mockMvc.perform(delete("/persons/99")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithAnonymousUser
+    void unauthenticatedRequestsReturn401() throws Exception {
+        mockMvc.perform(post("/persons/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.title").value("Unauthorized"));
+    }
+
+    @Test
+    @WithMockUser(authorities = {"ROLE_USER", "ACCESS_PERSON_READ"})
+    void readOnlyUserCanReadPersonsButCannotWrite() throws Exception {
+        when(personService.getById(1L))
+                .thenReturn(new PersonResponse(
+                        1L, "Putu", "1975", null, "Denpasar", PersonSex.M, null, null, List.of(), List.of()));
+
+        mockMvc.perform(get("/persons/1")).andExpect(status().isOk());
+
+        mockMvc.perform(post("/persons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "New Person",
+                                  "dateOfBirth": "1990-01-01",
+                                  "placeOfBirth": "Denpasar"
+                                }
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("Forbidden"));
+    }
+
+    @Test
+    @WithMockUser(authorities = {"ROLE_USER", "ACCESS_TREE_READ"})
+    void userWithoutPersonAccessIsForbidden() throws Exception {
+        mockMvc.perform(get("/persons/1"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("Forbidden"));
+    }
+
+    @Test
+    @WithMockUser(authorities = {"ROLE_USER", "ACCESS_PERSON_WRITE"})
+    void updatePiiWithoutPiiWriteReturns403ProblemDetail() throws Exception {
+        when(personService.update(eq(3L), any(UpdatePersonRequest.class)))
+                .thenThrow(new AccessDeniedException(
+                        "Updating person PII fields (dateOfBirth, address) requires ACCESS_PERSON_PII_WRITE authority"));
+
+        mockMvc.perform(put("/persons/3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Made Diaz",
+                                  "dateOfBirth": "1983-05-28",
+                                  "placeOfBirth": "Gianyar",
+                                  "address": "New Address"
+                                }
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("Forbidden"));
+    }
+
+    @Test
+    @WithMockUser(authorities = {"ROLE_USER", "ACCESS_PERSON_READ"})
+    void searchWithDisallowedSortReturns400ProblemDetail() throws Exception {
+        when(personService.search(any(PersonSearchCriteria.class), any(Pageable.class)))
+                .thenThrow(new DomainValidationException("Sorting by field 'address' is not allowed"));
+
+        mockMvc.perform(post("/persons/search")
+                        .param("sort", "address,asc")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Error"));
     }
 }

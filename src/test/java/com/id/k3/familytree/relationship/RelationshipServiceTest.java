@@ -152,7 +152,7 @@ class RelationshipServiceTest {
     @Test
     void getSiblingsReturnsHydratedResponses() {
         PersonResponse sibling = new PersonResponse(
-                11L, "Sibling", LocalDate.of(1985, 1, 1), "Denpasar", PersonSex.F, null, null, List.of());
+                11L, "Sibling", "1985-01-01", null, "Denpasar", PersonSex.F, null, null, List.of(), List.of());
 
         when(personRepository.existsById(10L)).thenReturn(true);
         when(parentChildRepository.findParentIdsByChildIdIn(List.of(10L))).thenReturn(List.of(1L, 2L));

@@ -11,6 +11,7 @@ import java.net.URI;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,6 +32,7 @@ public class RelationshipController {
     private final RelationshipService relationshipService;
 
     @PostMapping("/relationships/parent-child")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_WRITE')")
     public ResponseEntity<ParentChildResponse> createParentChild(
             @Valid @RequestBody CreateParentChildRequest request) {
         ParentChildResponse created = relationshipService.createParentChild(request);
@@ -42,27 +44,32 @@ public class RelationshipController {
     }
 
     @DeleteMapping("/relationships/parent-child/{id}")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_WRITE')")
     public ResponseEntity<Void> deleteParentChild(@PathVariable Long id) {
         relationshipService.deleteParentChild(id);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/persons/{personId}/parents")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_READ')")
     public ResponseEntity<List<ParentChildResponse>> getParents(@PathVariable Long personId) {
         return ResponseEntity.ok(relationshipService.getParents(personId));
     }
 
     @GetMapping("/persons/{personId}/children")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_READ')")
     public ResponseEntity<List<ParentChildResponse>> getChildren(@PathVariable Long personId) {
         return ResponseEntity.ok(relationshipService.getChildren(personId));
     }
 
     @GetMapping("/persons/{personId}/siblings")
+    @PreAuthorize("hasRole('ADMIN') or (hasAuthority('ACCESS_RELATIONSHIP_READ') and hasAuthority('ACCESS_PERSON_READ'))")
     public ResponseEntity<List<PersonResponse>> getSiblings(@PathVariable Long personId) {
         return ResponseEntity.ok(relationshipService.getSiblings(personId));
     }
 
     @PostMapping("/relationships/partnerships")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_WRITE')")
     public ResponseEntity<PartnershipResponse> createPartnership(
             @Valid @RequestBody CreatePartnershipRequest request) {
         PartnershipResponse created = relationshipService.createPartnership(request);
@@ -76,18 +83,21 @@ public class RelationshipController {
     @RequestMapping(
             path = "/relationships/partnerships/{id}",
             method = {RequestMethod.PUT, RequestMethod.PATCH})
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_WRITE')")
     public ResponseEntity<PartnershipResponse> updatePartnership(
             @PathVariable Long id, @Valid @RequestBody UpdatePartnershipRequest request) {
         return ResponseEntity.ok(relationshipService.updatePartnership(id, request));
     }
 
     @DeleteMapping("/relationships/partnerships/{id}")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_WRITE')")
     public ResponseEntity<Void> deletePartnership(@PathVariable Long id) {
         relationshipService.deletePartnership(id);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/persons/{personId}/partnerships")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_READ')")
     public ResponseEntity<List<PartnershipResponse>> getPartnerships(@PathVariable Long personId) {
         return ResponseEntity.ok(relationshipService.getPartnerships(personId));
     }

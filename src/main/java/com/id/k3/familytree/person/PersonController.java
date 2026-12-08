@@ -11,6 +11,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,6 +33,7 @@ public class PersonController {
     private final PersonService personService;
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_PERSON_WRITE')")
     public ResponseEntity<PersonResponse> create(@Valid @RequestBody CreatePersonRequest request) {
         PersonResponse created = personService.create(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
@@ -42,23 +44,28 @@ public class PersonController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_PERSON_READ')")
     public ResponseEntity<PersonResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(personService.getById(id));
     }
 
-    @GetMapping
+    @PostMapping("/search")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_PERSON_READ')")
     public ResponseEntity<Page<PersonResponse>> search(
-            PersonSearchCriteria criteria, @PageableDefault(size = 20, sort = "id") Pageable pageable) {
+            @RequestBody(required = false) PersonSearchCriteria criteria,
+            @PageableDefault(size = 20, sort = "id") Pageable pageable) {
         return ResponseEntity.ok(personService.search(criteria, pageable));
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_PERSON_WRITE')")
     public ResponseEntity<PersonResponse> update(
             @PathVariable Long id, @Valid @RequestBody UpdatePersonRequest request) {
         return ResponseEntity.ok(personService.update(id, request));
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_PERSON_WRITE')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         personService.delete(id);
         return ResponseEntity.noContent().build();
