@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -32,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -176,7 +176,8 @@ class PersonServiceTest {
         PersonAdditionalFieldValue v1 = new PersonAdditionalFieldValue(p1, birthOrderDef, "1");
 
         Page<Person> page = new PageImpl<>(List.of(p1, p2), PageRequest.of(0, 10), 2);
-        when(personRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(page);
+        when(personRepository.findAll(ArgumentMatchers.<Specification<Person>>any(), any(Pageable.class)))
+                .thenReturn(page);
         when(additionalFieldValueRepository.findByPersonIdInOrderByPersonIdAscFieldDefinitionNameAsc(List.of(1L, 2L)))
                 .thenReturn(List.of(v1));
 
@@ -243,8 +244,8 @@ class PersonServiceTest {
 
     @Test
     void deleteRemovesExistingSchedulesPhotoCleanupAndThrowsWhenMissing() {
-        when(personRepository.existsById(eq(7L))).thenReturn(true);
-        when(personRepository.existsById(eq(8L))).thenReturn(false);
+        when(personRepository.existsById(7L)).thenReturn(true);
+        when(personRepository.existsById(8L)).thenReturn(false);
 
         personService.delete(7L);
         verify(personPhotoService).scheduleCleanupForPerson(7L);
@@ -258,7 +259,8 @@ class PersonServiceTest {
 
     @Test
     void searchPassesCriteriaToRepository() {
-        when(personRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(Page.empty());
+        when(personRepository.findAll(ArgumentMatchers.<Specification<Person>>any(), any(Pageable.class)))
+                .thenReturn(Page.empty());
 
         PersonSearchCriteria criteria = new PersonSearchCriteria("Surata", "Ketut");
         PageRequest pageable = PageRequest.of(0, 5);
@@ -267,7 +269,7 @@ class PersonServiceTest {
         assertThat(empty.getContent()).isEmpty();
 
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-        verify(personRepository).findAll(any(Specification.class), pageableCaptor.capture());
+        verify(personRepository).findAll(ArgumentMatchers.<Specification<Person>>any(), pageableCaptor.capture());
         assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(5);
     }
 
@@ -417,18 +419,20 @@ class PersonServiceTest {
                                 new SimpleGrantedAuthority("ROLE_USER"),
                                 new SimpleGrantedAuthority("ACCESS_PERSON_READ"))));
 
-        assertThatThrownBy(() -> personService.search(
-                        new PersonSearchCriteria(null, null), PageRequest.of(0, 10, Sort.by("address"))))
+        PersonSearchCriteria emptyCriteria = new PersonSearchCriteria(null, null);
+        PageRequest sortByAddress = PageRequest.of(0, 10, Sort.by("address"));
+        assertThatThrownBy(() -> personService.search(emptyCriteria, sortByAddress))
                 .isInstanceOf(DomainValidationException.class)
                 .hasMessageContaining("address");
 
-        assertThatThrownBy(() -> personService.search(
-                        new PersonSearchCriteria(null, null), PageRequest.of(0, 10, Sort.by("dateOfBirth"))))
+        PageRequest sortByDob = PageRequest.of(0, 10, Sort.by("dateOfBirth"));
+        assertThatThrownBy(() -> personService.search(emptyCriteria, sortByDob))
                 .isInstanceOf(DomainValidationException.class)
                 .hasMessageContaining("dateOfBirth");
 
-        when(personRepository.findAll(any(Specification.class), any(Pageable.class))).thenReturn(Page.empty());
-        personService.search(new PersonSearchCriteria(null, null), PageRequest.of(0, 10, Sort.by("fullName")));
+        when(personRepository.findAll(ArgumentMatchers.<Specification<Person>>any(), any(Pageable.class)))
+                .thenReturn(Page.empty());
+        personService.search(emptyCriteria, PageRequest.of(0, 10, Sort.by("fullName")));
 
         // Privileged caller with ACCESS_PERSON_PII_READ can sort by PII fields
         SecurityContextHolder.getContext()

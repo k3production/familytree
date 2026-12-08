@@ -47,6 +47,8 @@ public class SecurityConfig {
             throws Exception {
         boolean allowH2Console = environment.acceptsProfiles(Profiles.of("default | local | dev"))
                 && environment.getProperty("spring.h2.console.enabled", Boolean.class, false);
+        boolean allowApiDocs = environment.getProperty("springdoc.api-docs.enabled", Boolean.class, true);
+        boolean allowSwaggerUi = environment.getProperty("springdoc.swagger-ui.enabled", Boolean.class, true);
 
         return http.csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -59,6 +61,12 @@ public class SecurityConfig {
                 })
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers(HttpMethod.POST, "/auth/login").permitAll();
+                    if (allowApiDocs) {
+                        auth.requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll();
+                    }
+                    if (allowSwaggerUi) {
+                        auth.requestMatchers("/swagger-ui.html", "/swagger-ui/**").permitAll();
+                    }
                     if (allowH2Console) {
                         auth.requestMatchers("/h2-console/**").permitAll();
                     }

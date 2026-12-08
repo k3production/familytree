@@ -5,6 +5,9 @@ import com.id.k3.familytree.security.dto.AuthTokenResponse;
 import com.id.k3.familytree.security.dto.LoginRequest;
 import com.id.k3.familytree.user.UserService;
 import com.id.k3.familytree.user.dto.UserResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/auth")
+@Tag(name = "Authentication", description = "JWT login and current user profile")
 public class AuthController {
 
     private final AuthenticationManager authenticationManager;
@@ -31,6 +35,8 @@ public class AuthController {
     private final UserService userService;
 
     @PostMapping("/login")
+    @Operation(summary = "Authenticate and issue a JWT access token")
+    @SecurityRequirements
     public ResponseEntity<AuthTokenResponse> login(@Valid @RequestBody LoginRequest request) {
         String normalizedUsername = request.username().trim().toLowerCase(Locale.ROOT);
         Authentication authentication = authenticationManager.authenticate(
@@ -49,6 +55,7 @@ public class AuthController {
     }
 
     @GetMapping("/me")
+    @Operation(summary = "Get the currently authenticated user's profile and module access")
     public ResponseEntity<UserResponse> currentUser(Authentication authentication) {
         return ResponseEntity.ok(userService.getByUsername(authentication.getName()));
     }

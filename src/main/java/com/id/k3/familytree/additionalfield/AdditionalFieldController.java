@@ -3,6 +3,8 @@ package com.id.k3.familytree.additionalfield;
 import com.id.k3.familytree.additionalfield.dto.AdditionalFieldResponse;
 import com.id.k3.familytree.additionalfield.dto.CreateAdditionalFieldRequest;
 import com.id.k3.familytree.additionalfield.dto.UpdateAdditionalFieldRequest;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -25,12 +27,14 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/additional-fields")
+@Tag(name = "Additional Fields", description = "User-defined custom person field definitions")
 public class AdditionalFieldController {
 
     private final AdditionalFieldService additionalFieldService;
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_ADDITIONAL_FIELD_WRITE')")
+    @Operation(summary = "Create an additional field definition")
     public ResponseEntity<AdditionalFieldResponse> create(@Valid @RequestBody CreateAdditionalFieldRequest request) {
         AdditionalFieldResponse created = additionalFieldService.create(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
@@ -42,18 +46,21 @@ public class AdditionalFieldController {
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_ADDITIONAL_FIELD_READ')")
+    @Operation(summary = "List all additional field definitions")
     public ResponseEntity<List<AdditionalFieldResponse>> listAll() {
         return ResponseEntity.ok(additionalFieldService.listAll());
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_ADDITIONAL_FIELD_READ')")
+    @Operation(summary = "Get an additional field definition by ID")
     public ResponseEntity<AdditionalFieldResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(additionalFieldService.getById(id));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_ADDITIONAL_FIELD_WRITE')")
+    @Operation(summary = "Update an additional field definition")
     public ResponseEntity<AdditionalFieldResponse> update(
             @PathVariable Long id, @Valid @RequestBody UpdateAdditionalFieldRequest request) {
         return ResponseEntity.ok(additionalFieldService.update(id, request));
@@ -61,6 +68,7 @@ public class AdditionalFieldController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_ADDITIONAL_FIELD_WRITE')")
+    @Operation(summary = "Delete an additional field definition")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         additionalFieldService.delete(id);
         return ResponseEntity.noContent().build();

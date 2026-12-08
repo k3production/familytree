@@ -5,9 +5,12 @@ import com.id.k3.familytree.user.dto.UpdateControllerAccessRequest;
 import com.id.k3.familytree.user.dto.UpdatePasswordRequest;
 import com.id.k3.familytree.user.dto.UpdateUserRequest;
 import com.id.k3.familytree.user.dto.UserResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -31,11 +34,13 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 @RestController
 @RequestMapping("/users")
 @PreAuthorize("hasRole('ADMIN')")
+@Tag(name = "Users", description = "Admin-only user and per-module access management")
 public class UserController {
 
     private final UserService userService;
 
     @PostMapping
+    @Operation(summary = "Create a user")
     public ResponseEntity<UserResponse> create(@Valid @RequestBody CreateUserRequest request) {
         UserResponse created = userService.create(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
@@ -46,28 +51,34 @@ public class UserController {
     }
 
     @GetMapping
-    public ResponseEntity<Page<UserResponse>> list(@PageableDefault(size = 20, sort = "id") Pageable pageable) {
+    @Operation(summary = "List users (paginated)")
+    public ResponseEntity<Page<UserResponse>> list(
+            @ParameterObject @PageableDefault(size = 20, sort = "id") Pageable pageable) {
         return ResponseEntity.ok(userService.list(pageable));
     }
 
     @GetMapping("/{id}")
+    @Operation(summary = "Get a user by ID")
     public ResponseEntity<UserResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(userService.getById(id));
     }
 
     @PutMapping("/{id}")
+    @Operation(summary = "Update a user")
     public ResponseEntity<UserResponse> update(
             @PathVariable Long id, @Valid @RequestBody UpdateUserRequest request) {
         return ResponseEntity.ok(userService.update(id, request));
     }
 
     @PatchMapping("/{id}/controller-access")
+    @Operation(summary = "Update per-module controller access levels for a user")
     public ResponseEntity<UserResponse> updateControllerAccess(
             @PathVariable Long id, @Valid @RequestBody UpdateControllerAccessRequest request) {
         return ResponseEntity.ok(userService.updateControllerAccess(id, request));
     }
 
     @PatchMapping("/{id}/password")
+    @Operation(summary = "Update or reset a user's password")
     public ResponseEntity<Void> updatePassword(
             @PathVariable Long id, @Valid @RequestBody UpdatePasswordRequest request) {
         userService.updatePassword(id, request);
@@ -75,6 +86,7 @@ public class UserController {
     }
 
     @DeleteMapping("/{id}")
+    @Operation(summary = "Delete a user")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         userService.delete(id);
         return ResponseEntity.noContent().build();
