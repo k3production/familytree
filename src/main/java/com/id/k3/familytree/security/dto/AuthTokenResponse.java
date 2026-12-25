@@ -8,5 +8,9 @@ public record AuthTokenResponse(
         String tokenType,
         long expiresIn,
         String username,
+        boolean globalAdmin,
         UserRole role,
-        List<String> authorities) {}
+        Long activeFamilyId,
+        Long personId,
+        List<String> authorities,
+        List<UserFamilyMembershipSummary> memberships) {}

@@ -4,19 +4,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.id.k3.familytree.common.DomainValidationException;
+import com.id.k3.familytree.config.PhotoStorageProperties;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 
 class PhotoMetadataStripperTest {
 
-    private final PhotoMetadataStripper stripper = new PhotoMetadataStripper();
+    private final PhotoMetadataStripper stripper = new PhotoMetadataStripper(
+            new PhotoStorageProperties("./data/photos", 1024 * 1024, Set.of("image/jpeg", "image/png", "image/webp")));
 
     @Test
     void stripsExifSegmentFromJpeg() throws Exception {
@@ -119,6 +122,66 @@ class PhotoMetadataStripperTest {
 
         assertThatThrownBy(() -> stripper.stripMetadata(invalid, "image/jpeg"))
                 .isInstanceOf(DomainValidationException.class);
+    }
+
+    @Test
+    void rejectsPngWithDimensionsExceedingLimitBeforeFullDecode() throws Exception {
+        PhotoMetadataStripper strictStripper = new PhotoMetadataStripper(new PhotoStorageProperties(
+                "./data/photos", 1024 * 1024, 100, 100, 10_000L, Set.of("image/png")));
+
+        // Minimal PNG with valid IHDR claiming 20000x20000 (1.6 GB uncompressed if decoded)
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        png.write(new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
+        byte[] ihdrData = ByteBuffer.allocate(13)
+                .putInt(20_000)
+                .putInt(20_000)
+                .put((byte) 8) // bit depth
+                .put((byte) 2) // color type RGB
+                .put((byte) 0) // compression
+                .put((byte) 0) // filter
+                .put((byte) 0) // interlace
+                .array();
+        png.write(ByteBuffer.allocate(4).putInt(ihdrData.length).array());
+        byte[] ihdrType = "IHDR".getBytes(StandardCharsets.US_ASCII);
+        png.write(ihdrType);
+        png.write(ihdrData);
+        CRC32 crc = new CRC32();
+        crc.update(ihdrType);
+        crc.update(ihdrData);
+        png.write(ByteBuffer.allocate(4).putInt((int) crc.getValue()).array());
+
+        assertThatThrownBy(() -> strictStripper.stripMetadata(png.toByteArray(), "image/png"))
+                .isInstanceOf(DomainValidationException.class)
+                .hasMessageContaining("exceed maximum allowed");
+    }
+
+    @Test
+    void rejectsWebpWithOversizedVp8xDimensions() {
+        PhotoMetadataStripper strictStripper = new PhotoMetadataStripper(new PhotoStorageProperties(
+                "./data/photos", 1024 * 1024, 1024, 1024, 1_000_000L, Set.of("image/webp")));
+
+        byte[] vp8xPayload = new byte[10];
+        // Canvas width - 1 = 2000 (2001 px), height - 1 = 2000 (2001 px)
+        int dim = 2000;
+        vp8xPayload[4] = (byte) (dim & 0xFF);
+        vp8xPayload[5] = (byte) ((dim >> 8) & 0xFF);
+        vp8xPayload[6] = (byte) ((dim >> 16) & 0xFF);
+        vp8xPayload[7] = (byte) (dim & 0xFF);
+        vp8xPayload[8] = (byte) ((dim >> 8) & 0xFF);
+        vp8xPayload[9] = (byte) ((dim >> 16) & 0xFF);
+
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        writeRiffChunk(body, "VP8X", vp8xPayload);
+        byte[] bodyBytes = body.toByteArray();
+        ByteBuffer webp = ByteBuffer.allocate(12 + bodyBytes.length).order(ByteOrder.LITTLE_ENDIAN);
+        webp.put("RIFF".getBytes(StandardCharsets.US_ASCII));
+        webp.putInt(4 + bodyBytes.length);
+        webp.put("WEBP".getBytes(StandardCharsets.US_ASCII));
+        webp.put(bodyBytes);
+
+        assertThatThrownBy(() -> strictStripper.stripMetadata(webp.array(), "image/webp"))
+                .isInstanceOf(DomainValidationException.class)
+                .hasMessageContaining("exceed maximum allowed");
     }
 
     private void writeRiffChunk(ByteArrayOutputStream out, String fourCc, byte[] payload) {

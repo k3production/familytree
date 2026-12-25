@@ -8,10 +8,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.id.k3.familytree.config.SecurityConfig;
+import com.id.k3.familytree.family.Family;
+import com.id.k3.familytree.family.FamilyRepository;
 import com.id.k3.familytree.security.JwtTokenService.IssuedToken;
+import com.id.k3.familytree.security.dto.UserFamilyMembershipSummary;
 import com.id.k3.familytree.user.AccessLevel;
 import com.id.k3.familytree.user.AppUser;
+import com.id.k3.familytree.user.AppUserRepository;
 import com.id.k3.familytree.user.ControllerModule;
+import com.id.k3.familytree.user.FamilyMembership;
+import com.id.k3.familytree.user.FamilyMembershipRepository;
+import com.id.k3.familytree.user.FamilyRole;
 import com.id.k3.familytree.user.UserRole;
 import com.id.k3.familytree.user.UserService;
 import com.id.k3.familytree.user.dto.UserResponse;
@@ -28,6 +35,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = AuthController.class)
@@ -47,24 +55,34 @@ class AuthControllerTest {
     private UserService userService;
 
     @MockitoBean
+    private AppUserRepository userRepository;
+
+    @MockitoBean
+    private FamilyRepository familyRepository;
+
+    @MockitoBean
+    private FamilyMembershipRepository membershipRepository;
+
+    @MockitoBean
     private AppJwtAuthenticationConverter appJwtAuthenticationConverter;
 
     @Test
-    void loginReturnsBearerTokenForValidCredentials() throws Exception {
-        AppUserDetails principal = AppUserDetails.from(new AppUser(
-                "alice",
-                "hash",
-                "Alice",
-                "alice@example.com",
-                UserRole.USER,
-                true,
-                Map.of(ControllerModule.PERSON, AccessLevel.READ)));
+    void loginReturnsBearerTokenAndMembershipsForValidCredentials() throws Exception {
+        Family family = new Family("Family A", null);
+        ReflectionTestUtils.setField(family, "id", 3L);
+        AppUser user = new AppUser("alice", "hash", "Alice", "alice@example.com", false, true);
+        ReflectionTestUtils.setField(user, "id", 2L);
+        FamilyMembership membership = new FamilyMembership(
+                user, family, FamilyRole.USER, 7L, Map.of(ControllerModule.PERSON, AccessLevel.READ));
+        ReflectionTestUtils.setField(membership, "id", 11L);
+        AppUserDetails principal = AppUserDetails.forMembership(user, membership);
 
         when(authenticationManager.authenticate(any()))
                 .thenReturn(UsernamePasswordAuthenticationToken.authenticated(
                         principal, null, principal.getAuthorities()));
+        when(membershipRepository.findByUserIdOrderByFamilyIdAsc(2L)).thenReturn(List.of(membership));
         when(jwtTokenService.issueToken(principal))
-                .thenReturn(new IssuedToken("jwt-token-value", 3600L, List.of("ACCESS_PERSON_READ", "ROLE_USER")));
+                .thenReturn(new IssuedToken("jwt-token-value", 3600L, 3L, List.of("ACCESS_PERSON_READ", "ROLE_USER")));
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -79,7 +97,11 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.expiresIn").value(3600))
                 .andExpect(jsonPath("$.username").value("alice"))
-                .andExpect(jsonPath("$.role").value("USER"));
+                .andExpect(jsonPath("$.globalAdmin").value(false))
+                .andExpect(jsonPath("$.role").value("USER"))
+                .andExpect(jsonPath("$.activeFamilyId").value(3))
+                .andExpect(jsonPath("$.personId").value(7))
+                .andExpect(jsonPath("$.memberships[0].familyId").value(3));
     }
 
     @Test
@@ -107,16 +129,22 @@ class AuthControllerTest {
                         "alice",
                         "Alice",
                         "alice@example.com",
+                        false,
                         UserRole.USER,
                         true,
+                        3L,
+                        7L,
                         Map.of(ControllerModule.PERSON, AccessLevel.READ),
+                        List.of(new UserFamilyMembershipSummary(11L, 3L, "Family A", FamilyRole.USER, 7L)),
                         Instant.parse("2026-01-01T00:00:00Z"),
                         Instant.parse("2026-01-01T00:00:00Z")));
 
         mockMvc.perform(get("/auth/me"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value("alice"))
-                .andExpect(jsonPath("$.controllerAccess.PERSON").value("READ"));
+                .andExpect(jsonPath("$.personId").value(7))
+                .andExpect(jsonPath("$.controllerAccess.PERSON").value("READ"))
+                .andExpect(jsonPath("$.memberships[0].familyName").value("Family A"));
     }
 
     @Test

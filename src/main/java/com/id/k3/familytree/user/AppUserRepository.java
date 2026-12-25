@@ -3,23 +3,16 @@ package com.id.k3.familytree.user;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 /**
- * Repository for {@link AppUser} persistence and authority-eager lookups.
+ * Repository for {@link AppUser} account persistence.
  */
 public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
-    @EntityGraph(attributePaths = "controllerAccess")
     Optional<AppUser> findByUsernameIgnoreCase(String username);
-
-    @EntityGraph(attributePaths = "controllerAccess")
-    Optional<AppUser> findWithAccessById(Long id);
-
-    @Override
-    @EntityGraph(attributePaths = "controllerAccess")
-    Page<AppUser> findAll(Pageable pageable);
 
     boolean existsByUsernameIgnoreCase(String username);
 
@@ -27,7 +20,16 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
     boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
 
-    long countByRoleAndEnabledTrue(UserRole role);
+    long countByGlobalAdminTrueAndEnabledTrue();
 
-    boolean existsByRole(UserRole role);
+    boolean existsByGlobalAdminTrue();
+
+    @Query("""
+            select u from AppUser u
+            where exists (
+                select 1 from FamilyMembership m
+                where m.user.id = u.id and m.family.id = :familyId
+            )
+            """)
+    Page<AppUser> findAllByFamilyId(@Param("familyId") Long familyId, Pageable pageable);
 }

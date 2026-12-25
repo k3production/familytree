@@ -2,9 +2,12 @@ package com.id.k3.familytree.relationship;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.id.k3.familytree.family.Family;
+import com.id.k3.familytree.family.FamilyRepository;
 import com.id.k3.familytree.person.Person;
 import com.id.k3.familytree.person.PersonRepository;
 import com.id.k3.familytree.person.PersonSex;
+import com.id.k3.familytree.person.PiiVisibility;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -15,6 +18,9 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 
 @DataJpaTest
 class RelationshipRepositoryTest {
+
+    @Autowired
+    private FamilyRepository familyRepository;
 
     @Autowired
     private PersonRepository personRepository;
@@ -33,16 +39,17 @@ class RelationshipRepositoryTest {
 
     @BeforeEach
     void setUp() {
+        Long familyId = familyRepository.save(new Family("Test Family", null)).getId();
         parent1 = personRepository.save(
-                new Person("Parent One", LocalDate.of(1950, 1, 1), "Denpasar", PersonSex.M, null, null));
+                new Person(familyId, "Parent One", "1950-01-01", null, "Denpasar", PersonSex.M, null, null, PiiVisibility.MASKED));
         parent2 = personRepository.save(
-                new Person("Parent Two", LocalDate.of(1952, 2, 2), "Denpasar", PersonSex.F, null, null));
+                new Person(familyId, "Parent Two", "1952-02-02", null, "Denpasar", PersonSex.F, null, null, PiiVisibility.MASKED));
         child1 = personRepository.save(
-                new Person("Child One", LocalDate.of(1980, 3, 3), "Denpasar", PersonSex.M, null, null));
+                new Person(familyId, "Child One", "1980-03-03", null, "Denpasar", PersonSex.M, null, null, PiiVisibility.MASKED));
         child2 = personRepository.save(
-                new Person("Child Two", LocalDate.of(1983, 4, 4), "Denpasar", PersonSex.F, null, null));
+                new Person(familyId, "Child Two", "1983-04-04", null, "Denpasar", PersonSex.F, null, null, PiiVisibility.MASKED));
         spouseOfChild1 = personRepository.save(
-                new Person("Spouse One", LocalDate.of(1982, 5, 5), "Denpasar", PersonSex.F, null, null));
+                new Person(familyId, "Spouse One", "1982-05-05", null, "Denpasar", PersonSex.F, null, null, PiiVisibility.MASKED));
 
         parentChildRepository.saveAll(List.of(
                 new ParentChildRelationship(parent1, child1),

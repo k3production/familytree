@@ -1,0 +1,124 @@
+databaseChangeLog:
+  - changeSet:
+      id: 013-create-family-table
+      author: familytree
+      changes:
+        - createTable:
+            tableName: family
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_family_name
+              - column:
+                  name: description
+                  type: VARCHAR(1000)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+
+  - changeSet:
+      id: 014-add-family-id-to-person-and-user
+      author: familytree
+      changes:
+        - addColumn:
+            tableName: person
+            columns:
+              - column:
+                  name: family_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_person_family
+                    references: family(id)
+        - addColumn:
+            tableName: app_user
+            columns:
+              - column:
+                  name: family_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_app_user_family
+                    references: family(id)
+        - sql:
+            sql: >
+              INSERT INTO family (name, description, created_at, updated_at)
+              SELECT 'Default Family', 'Default migrated family', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+              FROM (VALUES (1)) AS t(x)
+              WHERE EXISTS (SELECT 1 FROM person)
+                 OR EXISTS (SELECT 1 FROM app_user WHERE role <> 'ADMIN')
+        - sql:
+            sql: >
+              UPDATE person
+              SET family_id = (SELECT MIN(id) FROM family)
+              WHERE family_id IS NULL
+        - sql:
+            sql: >
+              UPDATE app_user
+              SET family_id = (SELECT MIN(id) FROM family)
+              WHERE role <> 'ADMIN' AND family_id IS NULL
+        - addNotNullConstraint:
+            tableName: person
+            columnName: family_id
+            columnDataType: BIGINT
+        - createIndex:
+            tableName: person
+            indexName: idx_person_family_id
+            columns:
+              - column:
+                  name: family_id
+        - createIndex:
+            tableName: app_user
+            indexName: idx_app_user_family_id
+            columns:
+              - column:
+                  name: family_id
+
+  - changeSet:
+      id: 015-add-scope-and-family-to-additional-field
+      author: familytree
+      changes:
+        - addColumn:
+            tableName: additional_field_definition
+            columns:
+              - column:
+                  name: scope
+                  type: VARCHAR(20)
+                  defaultValue: GLOBAL
+                  constraints:
+                    nullable: false
+              - column:
+                  name: family_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_afd_family
+                    references: family(id)
+        - dropUniqueConstraint:
+            tableName: additional_field_definition
+            constraintName: uk_additional_field_name
+        - addUniqueConstraint:
+            tableName: additional_field_definition
+            columnNames: family_id, name
+            constraintName: uk_afd_family_name
+        - createIndex:
+            tableName: additional_field_definition
+            indexName: idx_afd_family_id
+            columns:
+              - column:
+                  name: family_id

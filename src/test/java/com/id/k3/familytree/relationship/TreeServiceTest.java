@@ -3,6 +3,7 @@ package com.id.k3.familytree.relationship;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import com.id.k3.familytree.common.DomainValidationException;
@@ -13,9 +14,9 @@ import com.id.k3.familytree.person.PersonRepository;
 import com.id.k3.familytree.person.PersonSex;
 import com.id.k3.familytree.relationship.dto.FamilyTreeResponse;
 import com.id.k3.familytree.relationship.dto.PersonTreeNodeDto;
+import com.id.k3.familytree.security.FamilyContextService;
 import com.id.k3.familytree.security.PiiAuditLogger;
 import com.id.k3.familytree.security.PiiMaskingService;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -42,10 +43,14 @@ class TreeServiceTest {
     @Mock
     private PiiAuditLogger piiAuditLogger;
 
+    @Mock
+    private FamilyContextService familyContextService;
+
     private TreeService treeService;
 
     @BeforeEach
     void setUp() {
+        lenient().when(familyContextService.requireCurrentFamilyId()).thenReturn(1L);
         RelationshipMapper mapper = Mappers.getMapper(RelationshipMapper.class);
         TreeProperties properties = new TreeProperties(2, 2, 5);
         treeService = new TreeService(
@@ -54,8 +59,9 @@ class TreeServiceTest {
                 partnershipRepository,
                 mapper,
                 properties,
-                new PiiMaskingService(),
-                piiAuditLogger);
+                new PiiMaskingService(parentChildRepository, partnershipRepository),
+                piiAuditLogger,
+                familyContextService);
     }
 
     @Test
@@ -71,7 +77,7 @@ class TreeServiceTest {
         PartnershipRelationship rootAndEx =
                 partnership(20L, root, exSpouse, PartnershipStatus.EX_SPOUSE);
 
-        when(personRepository.findById(2L)).thenReturn(Optional.of(root));
+        when(personRepository.findByIdAndFamilyId(2L, 1L)).thenReturn(Optional.of(root));
         when(parentChildRepository.findByChildIdInWithPersons(Set.of(2L))).thenReturn(List.of(parentToRoot));
         when(parentChildRepository.findByChildIdInWithPersons(Set.of(1L))).thenReturn(List.of());
         when(parentChildRepository.findByParentIdInWithPersons(Set.of(2L))).thenReturn(List.of(rootToChild));
@@ -110,13 +116,13 @@ class TreeServiceTest {
                 .isInstanceOf(DomainValidationException.class)
                 .hasMessageContaining("downDepth");
 
-        when(personRepository.findById(99L)).thenReturn(Optional.empty());
+        when(personRepository.findByIdAndFamilyId(99L, 1L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> treeService.getFamilyTree(99L, 1, 1))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
     private Person person(Long id, String name, PersonSex sex) {
-        Person p = new Person(name, LocalDate.of(1980, 1, 1), "Denpasar", sex, null, null);
+        Person p = new Person(name, "1980-01-01", "Denpasar", sex, null, null);
         ReflectionTestUtils.setField(p, "id", id);
         return p;
     }

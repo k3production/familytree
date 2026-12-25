@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - changeSet:
+      id: 010-add-additional-field-sensitive
+      author: familytree
+      changes:
+        - addColumn:
+            tableName: additional_field_definition
+            columns:
+              - column:
+                  name: sensitive
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false

@@ -3,6 +3,7 @@ package com.id.k3.familytree.relationship;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -14,12 +15,14 @@ import com.id.k3.familytree.person.Person;
 import com.id.k3.familytree.person.PersonRepository;
 import com.id.k3.familytree.person.PersonService;
 import com.id.k3.familytree.person.PersonSex;
+import com.id.k3.familytree.person.PiiVisibility;
 import com.id.k3.familytree.person.dto.PersonResponse;
 import com.id.k3.familytree.relationship.dto.CreateParentChildRequest;
 import com.id.k3.familytree.relationship.dto.CreatePartnershipRequest;
 import com.id.k3.familytree.relationship.dto.ParentChildResponse;
 import com.id.k3.familytree.relationship.dto.PartnershipResponse;
 import com.id.k3.familytree.relationship.dto.UpdatePartnershipRequest;
+import com.id.k3.familytree.security.FamilyContextService;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -46,13 +49,22 @@ class RelationshipServiceTest {
     @Mock
     private PersonService personService;
 
+    @Mock
+    private FamilyContextService familyContextService;
+
     private RelationshipService relationshipService;
 
     @BeforeEach
     void setUp() {
+        lenient().when(familyContextService.requireCurrentFamilyId()).thenReturn(1L);
         RelationshipMapper mapper = Mappers.getMapper(RelationshipMapper.class);
         relationshipService = new RelationshipService(
-                parentChildRepository, partnershipRepository, personRepository, personService, mapper);
+                parentChildRepository,
+                partnershipRepository,
+                personRepository,
+                personService,
+                mapper,
+                familyContextService);
     }
 
     @Test
@@ -60,8 +72,8 @@ class RelationshipServiceTest {
         Person thirdParent = person(3L, "Adoptive Parent");
         Person child = person(10L, "Child");
 
-        when(personRepository.findById(3L)).thenReturn(Optional.of(thirdParent));
-        when(personRepository.findById(10L)).thenReturn(Optional.of(child));
+        when(personRepository.findByIdAndFamilyId(3L, 1L)).thenReturn(Optional.of(thirdParent));
+        when(personRepository.findByIdAndFamilyId(10L, 1L)).thenReturn(Optional.of(child));
         when(parentChildRepository.existsByParentIdAndChildId(3L, 10L)).thenReturn(false);
         when(parentChildRepository.findParentIdsByChildIdIn(List.of(3L))).thenReturn(List.of());
         when(parentChildRepository.save(any(ParentChildRelationship.class))).thenAnswer(invocation -> {
@@ -79,25 +91,27 @@ class RelationshipServiceTest {
 
     @Test
     void createParentChildRejectsSelfParentingAndDuplicateAndCycles() {
-        assertThatThrownBy(() -> relationshipService.createParentChild(new CreateParentChildRequest(1L, 1L)))
+        CreateParentChildRequest selfParentRequest = new CreateParentChildRequest(1L, 1L);
+        assertThatThrownBy(() -> relationshipService.createParentChild(selfParentRequest))
                 .isInstanceOf(DomainValidationException.class)
                 .hasMessageContaining("own parent");
 
         Person grandparent = person(1L, "Grandparent");
         Person grandchild = person(3L, "Grandchild");
-        when(personRepository.findById(3L)).thenReturn(Optional.of(grandchild));
-        when(personRepository.findById(1L)).thenReturn(Optional.of(grandparent));
+        when(personRepository.findByIdAndFamilyId(3L, 1L)).thenReturn(Optional.of(grandchild));
+        when(personRepository.findByIdAndFamilyId(1L, 1L)).thenReturn(Optional.of(grandparent));
         when(parentChildRepository.existsByParentIdAndChildId(3L, 1L)).thenReturn(false);
         when(parentChildRepository.findParentIdsByChildIdIn(List.of(3L))).thenReturn(List.of(2L));
         when(parentChildRepository.findParentIdsByChildIdIn(List.of(2L))).thenReturn(List.of(1L));
 
-        assertThatThrownBy(() -> relationshipService.createParentChild(new CreateParentChildRequest(3L, 1L)))
+        CreateParentChildRequest cyclicRequest = new CreateParentChildRequest(3L, 1L);
+        assertThatThrownBy(() -> relationshipService.createParentChild(cyclicRequest))
                 .isInstanceOf(DomainValidationException.class)
                 .hasMessageContaining("cycle");
         verify(parentChildRepository, never()).save(any());
 
         when(parentChildRepository.existsByParentIdAndChildId(3L, 1L)).thenReturn(true);
-        assertThatThrownBy(() -> relationshipService.createParentChild(new CreateParentChildRequest(3L, 1L)))
+        assertThatThrownBy(() -> relationshipService.createParentChild(cyclicRequest))
                 .isInstanceOf(ResourceConflictException.class);
     }
 
@@ -106,8 +120,8 @@ class RelationshipServiceTest {
         Person p1 = person(1L, "Person One");
         Person p2 = person(2L, "Person Two");
 
-        when(personRepository.findById(2L)).thenReturn(Optional.of(p2));
-        when(personRepository.findById(1L)).thenReturn(Optional.of(p1));
+        when(personRepository.findByIdAndFamilyId(2L, 1L)).thenReturn(Optional.of(p2));
+        when(personRepository.findByIdAndFamilyId(1L, 1L)).thenReturn(Optional.of(p1));
         when(partnershipRepository.existsByPersonAIdAndPersonBId(1L, 2L)).thenReturn(false);
         when(partnershipRepository.save(any(PartnershipRelationship.class))).thenAnswer(invocation -> {
             PartnershipRelationship saved = invocation.getArgument(0);
@@ -123,8 +137,9 @@ class RelationshipServiceTest {
         assertThat(response.personBId()).isEqualTo(2L);
         assertThat(response.status()).isEqualTo(PartnershipStatus.SPOUSE);
 
-        assertThatThrownBy(() -> relationshipService.createPartnership(new CreatePartnershipRequest(
-                        1L, 2L, PartnershipStatus.EX_SPOUSE, LocalDate.of(2020, 1, 1), LocalDate.of(2019, 1, 1))))
+        CreatePartnershipRequest invalidDateRangeRequest = new CreatePartnershipRequest(
+                1L, 2L, PartnershipStatus.EX_SPOUSE, LocalDate.of(2020, 1, 1), LocalDate.of(2019, 1, 1));
+        assertThatThrownBy(() -> relationshipService.createPartnership(invalidDateRangeRequest))
                 .isInstanceOf(DomainValidationException.class)
                 .hasMessageContaining("startDate");
     }
@@ -137,7 +152,7 @@ class RelationshipServiceTest {
                 new PartnershipRelationship(p1, p2, PartnershipStatus.SPOUSE, LocalDate.of(2010, 1, 1), null);
         ReflectionTestUtils.setField(existing, "id", 88L);
 
-        when(partnershipRepository.findById(88L)).thenReturn(Optional.of(existing));
+        when(partnershipRepository.findByIdAndPersonAFamilyId(88L, 1L)).thenReturn(Optional.of(existing));
         when(partnershipRepository.save(existing)).thenReturn(existing);
 
         PartnershipResponse updated = relationshipService.updatePartnership(
@@ -152,9 +167,9 @@ class RelationshipServiceTest {
     @Test
     void getSiblingsReturnsHydratedResponses() {
         PersonResponse sibling = new PersonResponse(
-                11L, "Sibling", "1985-01-01", null, "Denpasar", PersonSex.F, null, null, List.of(), List.of());
+                11L, "Sibling", "1985-01-01", null, "Denpasar", PersonSex.F, null, null, PiiVisibility.MASKED, List.of(), List.of());
 
-        when(personRepository.existsById(10L)).thenReturn(true);
+        when(personRepository.existsByIdAndFamilyId(10L, 1L)).thenReturn(true);
         when(parentChildRepository.findParentIdsByChildIdIn(List.of(10L))).thenReturn(List.of(1L, 2L));
         when(parentChildRepository.findSiblingIds(List.of(1L, 2L), 10L)).thenReturn(List.of(11L));
         when(personService.getAllByIds(List.of(11L))).thenReturn(List.of(sibling));
@@ -166,8 +181,8 @@ class RelationshipServiceTest {
 
     @Test
     void deleteThrowsNotFoundWhenMissing() {
-        when(parentChildRepository.existsById(99L)).thenReturn(false);
-        when(partnershipRepository.existsById(99L)).thenReturn(false);
+        when(parentChildRepository.findByIdAndParentFamilyId(99L, 1L)).thenReturn(Optional.empty());
+        when(partnershipRepository.findByIdAndPersonAFamilyId(99L, 1L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> relationshipService.deleteParentChild(99L))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -176,7 +191,7 @@ class RelationshipServiceTest {
     }
 
     private Person person(Long id, String name) {
-        Person p = new Person(name, LocalDate.of(1980, 1, 1), "Denpasar", PersonSex.M, null, null);
+        Person p = new Person(name, "1980-01-01", "Denpasar", PersonSex.M, null, null);
         ReflectionTestUtils.setField(p, "id", id);
         return p;
     }

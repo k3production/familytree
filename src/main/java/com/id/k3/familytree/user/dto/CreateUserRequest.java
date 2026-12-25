@@ -28,4 +28,6 @@ public record CreateUserRequest(
                 String email,
         @NotNull(message = "Role is required") UserRole role,
         Boolean enabled,
+        Long familyId,
+        Long personId,
         Map<@NotNull ControllerModule, @NotNull AccessLevel> controllerAccess) {}

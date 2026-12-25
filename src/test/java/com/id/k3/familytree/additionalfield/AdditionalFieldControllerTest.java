@@ -48,8 +48,8 @@ class AdditionalFieldControllerTest {
 
     @Test
     void createReturns201WithLocationHeader() throws Exception {
-        AdditionalFieldResponse response =
-                new AdditionalFieldResponse(1L, "occupation", "Occupation", AdditionalFieldType.STRING);
+        AdditionalFieldResponse response = new AdditionalFieldResponse(
+                1L, "occupation", "Occupation", AdditionalFieldType.STRING, true, AdditionalFieldScope.FAMILY, 1L);
         when(additionalFieldService.create(any(CreateAdditionalFieldRequest.class))).thenReturn(response);
 
         mockMvc.perform(post("/additional-fields")
@@ -101,8 +101,8 @@ class AdditionalFieldControllerTest {
 
     @Test
     void listAndGetByIdReturnExpectedPayloads() throws Exception {
-        AdditionalFieldResponse item =
-                new AdditionalFieldResponse(2L, "height_cm", "Height (cm)", AdditionalFieldType.NUMBER);
+        AdditionalFieldResponse item = new AdditionalFieldResponse(
+                2L, "height_cm", "Height (cm)", AdditionalFieldType.NUMBER, true, AdditionalFieldScope.GLOBAL, null);
         when(additionalFieldService.listAll()).thenReturn(List.of(item));
         when(additionalFieldService.getById(2L)).thenReturn(item);
         when(additionalFieldService.getById(99L))
@@ -123,8 +123,8 @@ class AdditionalFieldControllerTest {
 
     @Test
     void updateAndDeleteHandleSuccessAndNotFound() throws Exception {
-        AdditionalFieldResponse updated =
-                new AdditionalFieldResponse(2L, "height_cm", "Stature (cm)", AdditionalFieldType.NUMBER);
+        AdditionalFieldResponse updated = new AdditionalFieldResponse(
+                2L, "height_cm", "Stature (cm)", AdditionalFieldType.NUMBER, true, AdditionalFieldScope.GLOBAL, null);
         when(additionalFieldService.update(eq(2L), any(UpdateAdditionalFieldRequest.class))).thenReturn(updated);
 
         mockMvc.perform(put("/additional-fields/2")

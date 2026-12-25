@@ -5,6 +5,7 @@ package com.id.k3.familytree.user;
  */
 public enum UserRole {
     ADMIN,
+    FAMILY_ADMIN,
     USER;
 
     public String authority() {

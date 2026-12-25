@@ -12,11 +12,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.id.k3.familytree.additionalfield.AdditionalFieldDefinitionRepository;
+import com.id.k3.familytree.family.Family;
+import com.id.k3.familytree.family.FamilyRepository;
 import com.id.k3.familytree.person.PersonAdditionalFieldValueRepository;
 import com.id.k3.familytree.person.PersonRepository;
 import com.id.k3.familytree.relationship.ParentChildRelationshipRepository;
 import com.id.k3.familytree.relationship.PartnershipRelationshipRepository;
 import com.id.k3.familytree.user.AppUserRepository;
+import com.id.k3.familytree.user.FamilyMembershipRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,19 +69,32 @@ class FamilytreeIntegrationIT {
     @Autowired
     private AppUserRepository userRepository;
 
+    @Autowired
+    private FamilyMembershipRepository membershipRepository;
+
+    @Autowired
+    private FamilyRepository familyRepository;
+
+    private String globalAdminBearerToken;
     private String adminBearerToken;
+    private long defaultFamilyId;
 
     @BeforeEach
     void cleanDatabase() throws Exception {
         partnershipRepository.deleteAll();
         parentChildRepository.deleteAll();
         additionalFieldValueRepository.deleteAll();
+        membershipRepository.deleteAll();
         personRepository.deleteAll();
         additionalFieldDefinitionRepository.deleteAll();
         userRepository.findAll().stream()
                 .filter(user -> !"admin".equals(user.getUsername()))
                 .forEach(userRepository::delete);
-        adminBearerToken = "Bearer " + loginAndGetToken("admin", "admin123");
+        familyRepository.deleteAll();
+
+        defaultFamilyId = familyRepository.save(new Family("Primary Family", "Test family")).getId();
+        globalAdminBearerToken = "Bearer " + loginAndGetToken("admin", "admin123");
+        adminBearerToken = "Bearer " + switchFamilyAndGetToken(globalAdminBearerToken, defaultFamilyId);
     }
 
     @Test
@@ -359,6 +375,315 @@ class FamilytreeIntegrationIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void linkedUserLineageSpouseAndPiiVisibilityEndToEnd() throws Exception {
+        long grandparent = createPerson("Grandparent", "1940-01-10", "Denpasar", "M", null, "Jl. GP 1", null);
+        long parent = createPerson("Parent", "1965-02-15", "Denpasar", "M", null, "Jl. Parent 2", null);
+        long self = createPerson("Self Member", "1990-03-20", "Denpasar", "M", null, "Jl. Self 3", null);
+        long sibling = createPerson("Sibling", "1992-04-25", "Denpasar", "F", null, "Jl. Sibling 4", null);
+        long spouse = createPerson("Current Spouse", "1991-05-12", "Denpasar", "F", null, "Jl. Spouse 5", null);
+        long exSpouse = createPerson("Ex Spouse", "1989-06-18", "Denpasar", "F", null, "Jl. Ex 6", null);
+        long child = createPerson("Child", "2015-07-08", "Denpasar", "M", null, "Jl. Child 7", null);
+        long childSpouse = createPerson("Child Spouse", "2015-08-09", "Denpasar", "F", null, "Jl. ChildSpouse 8", null);
+        long grandchild = createPerson("Grandchild", "2024-09-10", "Denpasar", "F", null, "Jl. GC 9", null);
+
+        createParentChild(grandparent, parent);
+        createParentChild(parent, self);
+        createParentChild(parent, sibling);
+        createParentChild(self, child);
+        createParentChild(child, grandchild);
+        createPartnership(self, spouse, "SPOUSE", "2014-01-01");
+        createPartnership(self, exSpouse, "EX_SPOUSE", "2010-01-01");
+        createPartnership(child, childSpouse, "SPOUSE", "2023-01-01");
+
+        long selfUserId = createLinkedUser("self_user", "memberPassword123", self);
+        createLinkedUser("child_spouse_user", "memberPassword123", childSpouse);
+        createLinkedUser("sibling_user", "memberPassword123", sibling);
+
+        String selfBearer = "Bearer " + loginAndGetToken("self_user", "memberPassword123");
+        String childSpouseBearer = "Bearer " + loginAndGetToken("child_spouse_user", "memberPassword123");
+        String siblingBearer = "Bearer " + loginAndGetToken("sibling_user", "memberPassword123");
+
+        // Self, ancestors (parent, grandparent), descendants (child, grandchild), and current spouse are unmasked
+        for (long unmaskedId : new long[] {grandparent, parent, self, spouse, child, grandchild}) {
+            mockMvc.perform(get("/persons/{id}", unmaskedId).header(HttpHeaders.AUTHORIZATION, selfBearer))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.dateOfBirth").value(org.hamcrest.Matchers.matchesPattern("\\d{4}-\\d{2}-\\d{2}")))
+                    .andExpect(jsonPath("$.address").value(org.hamcrest.Matchers.not("***")));
+        }
+
+        // Sibling, ex-spouse, and descendant's spouse (default MASKED) are masked
+        for (long maskedId : new long[] {sibling, exSpouse, childSpouse}) {
+            mockMvc.perform(get("/persons/{id}", maskedId).header(HttpHeaders.AUTHORIZATION, selfBearer))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.dateOfBirth").value(org.hamcrest.Matchers.matchesPattern("\\d{4}")))
+                    .andExpect(jsonPath("$.address").value("***"));
+        }
+
+        // Child's spouse opts in to UNMASKED_TO_PARENTS via self-service endpoint
+        mockMvc.perform(patch("/persons/me/privacy")
+                        .header(HttpHeaders.AUTHORIZATION, childSpouseBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"piiVisibility": "UNMASKED_TO_PARENTS"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.piiVisibility").value("UNMASKED_TO_PARENTS"));
+
+        // Self (ancestor of child) now sees childSpouse unmasked, while sibling (not an ancestor of child) still sees masked
+        mockMvc.perform(get("/persons/{id}", childSpouse).header(HttpHeaders.AUTHORIZATION, selfBearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dateOfBirth").value("2015-08-09"))
+                .andExpect(jsonPath("$.address").value("Jl. ChildSpouse 8"));
+
+        mockMvc.perform(get("/persons/{id}", childSpouse).header(HttpHeaders.AUTHORIZATION, siblingBearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dateOfBirth").value("2015"))
+                .andExpect(jsonPath("$.address").value("***"));
+
+        // Child's spouse switches to UNMASKED_TO_ALL -> sibling also sees unmasked
+        mockMvc.perform(patch("/persons/me/privacy")
+                        .header(HttpHeaders.AUTHORIZATION, childSpouseBearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"piiVisibility": "UNMASKED_TO_ALL"}
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/persons/{id}", childSpouse).header(HttpHeaders.AUTHORIZATION, siblingBearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dateOfBirth").value("2015-08-09"))
+                .andExpect(jsonPath("$.address").value("Jl. ChildSpouse 8"));
+
+        // Deleting a linked person cleanly unlinks the user (ON DELETE SET NULL)
+        mockMvc.perform(delete("/persons/{id}", self).header(HttpHeaders.AUTHORIZATION, adminBearerToken))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/users/{id}", selfUserId).header(HttpHeaders.AUTHORIZATION, adminBearerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.personId").doesNotExist());
+    }
+
+    @Test
+    void multiFamilyIsolationAdminSwitchingAndFamilyAdminRolesEndToEnd() throws Exception {
+        // Global admin without active family gets 400 on family-scoped endpoints
+        mockMvc.perform(post("/persons/search")
+                        .header(HttpHeaders.AUTHORIZATION, globalAdminBearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        // Global admin creates Family B and a GLOBAL additional field
+        long familyBId = createFamily("Family B", "Second family");
+        mockMvc.perform(post("/additional-fields")
+                        .header(HttpHeaders.AUTHORIZATION, globalAdminBearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "blood_type",
+                                  "displayName": "Blood Type",
+                                  "fieldType": "STRING",
+                                  "scope": "GLOBAL"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.scope").value("GLOBAL"));
+
+        // Create a person in Primary Family (defaultFamilyId)
+        long personAId = createPerson("Alice Family A", "1990-01-01", "Denpasar", "F", null, null, null);
+
+        // Global admin switches to Family B and creates a person there
+        String adminFamilyBToken = "Bearer " + switchFamilyAndGetToken(globalAdminBearerToken, familyBId);
+        MvcResult personBRes = mockMvc.perform(post("/persons")
+                        .header(HttpHeaders.AUTHORIZATION, adminFamilyBToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Bob Family B",
+                                  "dateOfBirth": "1988-02-02",
+                                  "placeOfBirth": "Jakarta"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long personBId = objectMapper.readTree(personBRes.getResponse().getContentAsString()).get("id").asLong();
+
+        // Admin in Family B cannot see Person A (404)
+        mockMvc.perform(get("/persons/{id}", personAId).header(HttpHeaders.AUTHORIZATION, adminFamilyBToken))
+                .andExpect(status().isNotFound());
+
+        // Create FAMILY_ADMIN for Family A
+        mockMvc.perform(post("/users")
+                        .header(HttpHeaders.AUTHORIZATION, globalAdminBearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "fam_admin_a",
+                                  "password": "password123",
+                                  "fullName": "Family A Admin",
+                                  "role": "FAMILY_ADMIN",
+                                  "familyId": %d
+                                }
+                                """.formatted(defaultFamilyId)))
+                .andExpect(status().isCreated());
+        String famAdminAToken = "Bearer " + loginAndGetToken("fam_admin_a", "password123");
+
+        // FAMILY_ADMIN can view & update own family, cannot access Family B or switch families
+        mockMvc.perform(put("/families/{id}", defaultFamilyId)
+                        .header(HttpHeaders.AUTHORIZATION, famAdminAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Primary Family Renamed", "description": "Updated by Family Admin"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Primary Family Renamed"));
+
+        mockMvc.perform(get("/families/{id}", familyBId).header(HttpHeaders.AUTHORIZATION, famAdminAToken))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/auth/switch-family")
+                        .header(HttpHeaders.AUTHORIZATION, famAdminAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"familyId": %d}
+                                """.formatted(familyBId)))
+                .andExpect(status().isForbidden());
+
+        // FAMILY_ADMIN can add FAMILY-scoped additional field, cannot add GLOBAL additional field
+        mockMvc.perform(post("/additional-fields")
+                        .header(HttpHeaders.AUTHORIZATION, famAdminAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "clan_a",
+                                  "displayName": "Clan A",
+                                  "fieldType": "STRING",
+                                  "scope": "FAMILY"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.scope").value("FAMILY"))
+                .andExpect(jsonPath("$.familyId").value(defaultFamilyId));
+
+        mockMvc.perform(post("/additional-fields")
+                        .header(HttpHeaders.AUTHORIZATION, famAdminAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name": "global_attempt",
+                                  "displayName": "Global Attempt",
+                                  "fieldType": "STRING",
+                                  "scope": "GLOBAL"
+                                }
+                                """))
+                .andExpect(status().isForbidden());
+
+        // Family A sees both GLOBAL (blood_type) and FAMILY (clan_a); Family B sees only GLOBAL (blood_type)
+        mockMvc.perform(get("/additional-fields").header(HttpHeaders.AUTHORIZATION, famAdminAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+
+        mockMvc.perform(get("/additional-fields").header(HttpHeaders.AUTHORIZATION, adminFamilyBToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].name").value("blood_type"));
+
+        // FAMILY_ADMIN cannot see Person B
+        mockMvc.perform(get("/persons/{id}", personBId).header(HttpHeaders.AUTHORIZATION, famAdminAToken))
+                .andExpect(status().isNotFound());
+
+        // Global ADMIN links fam_admin_a into Family B as a read-only USER linked to Person B
+        mockMvc.perform(post("/families/{familyId}/memberships", familyBId)
+                        .header(HttpHeaders.AUTHORIZATION, globalAdminBearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "fam_admin_a",
+                                  "role": "USER",
+                                  "personId": %d,
+                                  "controllerAccess": {
+                                    "PERSON": "READ"
+                                  }
+                                }
+                                """.formatted(personBId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("USER"))
+                .andExpect(jsonPath("$.familyId").value(familyBId));
+
+        // Multi-family user logs in -> starts with activeFamilyId=null and 2 memberships
+        MvcResult multiLogin = mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username": "fam_admin_a", "password": "password123"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeFamilyId").doesNotExist())
+                .andExpect(jsonPath("$.memberships.length()").value(2))
+                .andReturn();
+        String multiBaseToken =
+                "Bearer " + objectMapper.readTree(multiLogin.getResponse().getContentAsString()).get("accessToken").asText();
+
+        // Switches to Family B -> sees Person B (read-only), cannot create person in Family B, cannot see Person A
+        String multiInBToken = "Bearer " + switchFamilyAndGetToken(multiBaseToken, familyBId);
+        mockMvc.perform(get("/persons/{id}", personBId).header(HttpHeaders.AUTHORIZATION, multiInBToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("Bob Family B"));
+        mockMvc.perform(get("/persons/{id}", personAId).header(HttpHeaders.AUTHORIZATION, multiInBToken))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/persons")
+                        .header(HttpHeaders.AUTHORIZATION, multiInBToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"fullName": "Blocked In B"}
+                                """))
+                .andExpect(status().isForbidden());
+    }
+
+    private long createFamily(String name, String description) throws Exception {
+        MvcResult result = mockMvc.perform(post("/families")
+                        .header(HttpHeaders.AUTHORIZATION, globalAdminBearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "%s", "description": "%s"}
+                                """.formatted(name, description)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    private String switchFamilyAndGetToken(String bearerToken, Long familyId) throws Exception {
+        MvcResult result = mockMvc.perform(post("/auth/switch-family")
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"familyId": %s}
+                                """.formatted(familyId == null ? "null" : familyId.toString())))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("accessToken").asText();
+    }
+
+    private long createLinkedUser(String username, String password, long personId) throws Exception {
+        MvcResult result = mockMvc.perform(post("/users")
+                        .header(HttpHeaders.AUTHORIZATION, adminBearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "%s",
+                                  "password": "%s",
+                                  "fullName": "%s",
+                                  "role": "USER",
+                                  "personId": %d,
+                                  "controllerAccess": {
+                                    "PERSON": "READ",
+                                    "TREE": "READ"
+                                  }
+                                }
+                                """.formatted(username, password, username, personId)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
     }
 
     private String loginAndGetToken(String username, String password) throws Exception {

@@ -19,23 +19,41 @@ public class PiiAuditLogger {
     private static final Logger AUDIT_LOG = LoggerFactory.getLogger(LOGGER_NAME);
 
     public void logPersonAccess(String action, Long personId) {
-        AUDIT_LOG.info("actor={} action={} personId={}", resolveActor(), action, personId);
+        AUDIT_LOG.info(
+                "actor={} familyId={} action={} personId={}",
+                resolveActor(),
+                resolveFamilyId(),
+                action,
+                personId);
     }
 
     public void logPersonPhotoAccess(String action, Long personId, Long photoId) {
-        AUDIT_LOG.info("actor={} action={} personId={} photoId={}", resolveActor(), action, personId, photoId);
+        AUDIT_LOG.info(
+                "actor={} familyId={} action={} personId={} photoId={}",
+                resolveActor(),
+                resolveFamilyId(),
+                action,
+                personId,
+                photoId);
     }
 
     public void logPersonBatchAccess(String action, Collection<Long> personIds) {
         List<Long> ids = personIds == null ? List.of() : List.copyOf(personIds);
-        AUDIT_LOG.info("actor={} action={} count={} personIds={}", resolveActor(), action, ids.size(), ids);
+        AUDIT_LOG.info(
+                "actor={} familyId={} action={} count={} personIds={}",
+                resolveActor(),
+                resolveFamilyId(),
+                action,
+                ids.size(),
+                ids);
     }
 
     public void logTreeAccess(Long rootPersonId, Collection<Long> personIds) {
         List<Long> ids = personIds == null ? List.of() : List.copyOf(personIds);
         AUDIT_LOG.info(
-                "actor={} action=TREE_READ rootPersonId={} count={} personIds={}",
+                "actor={} familyId={} action=TREE_READ rootPersonId={} count={} personIds={}",
                 resolveActor(),
+                resolveFamilyId(),
                 rootPersonId,
                 ids.size(),
                 ids);
@@ -52,5 +70,15 @@ public class PiiAuditLogger {
         }
         String name = authentication.getName();
         return (name == null || name.isBlank()) ? "anonymous" : name;
+    }
+
+    private String resolveFamilyId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof AppUserDetails userDetails) {
+            return userDetails.getActiveFamilyId() == null
+                    ? "global"
+                    : userDetails.getActiveFamilyId().toString();
+        }
+        return "none";
     }
 }

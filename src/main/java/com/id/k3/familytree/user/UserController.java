@@ -24,17 +24,18 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 /**
- * Admin-only REST endpoints for managing application users and per-controller access settings.
+ * Admin and family-admin REST endpoints for managing application users and per-controller access settings.
  */
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/users")
-@PreAuthorize("hasRole('ADMIN')")
-@Tag(name = "Users", description = "Admin-only user and per-module access management")
+@PreAuthorize("hasAnyRole('ADMIN', 'FAMILY_ADMIN')")
+@Tag(name = "Users", description = "User and per-module access management")
 public class UserController {
 
     private final UserService userService;
@@ -51,10 +52,11 @@ public class UserController {
     }
 
     @GetMapping
-    @Operation(summary = "List users (paginated)")
+    @Operation(summary = "List users (paginated, optionally filtered by familyId for global ADMIN)")
     public ResponseEntity<Page<UserResponse>> list(
+            @RequestParam(required = false) Long familyId,
             @ParameterObject @PageableDefault(size = 20, sort = "id") Pageable pageable) {
-        return ResponseEntity.ok(userService.list(pageable));
+        return ResponseEntity.ok(userService.list(familyId, pageable));
     }
 
     @GetMapping("/{id}")

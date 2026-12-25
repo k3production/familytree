@@ -18,4 +18,6 @@ public record UpdateUserRequest(
                 String email,
         @NotNull(message = "Role is required") UserRole role,
         @NotNull(message = "Enabled status is required") Boolean enabled,
+        Long familyId,
+        Long personId,
         Map<@NotNull ControllerModule, @NotNull AccessLevel> controllerAccess) {}

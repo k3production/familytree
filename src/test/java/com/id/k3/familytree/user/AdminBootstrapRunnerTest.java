@@ -28,7 +28,7 @@ class AdminBootstrapRunnerTest {
     void seedsAdminWhenEnabledAndNoAdminExists() {
         BootstrapAdminProperties props =
                 new BootstrapAdminProperties(true, "Admin", "secret123", "System Admin", "Admin@Local.test");
-        when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
+        when(userRepository.existsByGlobalAdminTrue()).thenReturn(false);
         when(userRepository.existsByUsernameIgnoreCase("admin")).thenReturn(false);
         when(passwordEncoder.encode("secret123")).thenReturn("$2a$hashed");
 
@@ -40,7 +40,7 @@ class AdminBootstrapRunnerTest {
         AppUser saved = captor.getValue();
         assertThat(saved.getUsername()).isEqualTo("admin");
         assertThat(saved.getEmail()).isEqualTo("admin@local.test");
-        assertThat(saved.getRole()).isEqualTo(UserRole.ADMIN);
+        assertThat(saved.isGlobalAdmin()).isTrue();
         assertThat(saved.isEnabled()).isTrue();
         assertThat(saved.getPasswordHash()).isEqualTo("$2a$hashed");
     }
@@ -55,7 +55,7 @@ class AdminBootstrapRunnerTest {
 
         BootstrapAdminProperties enabled =
                 new BootstrapAdminProperties(true, "admin", "secret123", "Admin", null);
-        when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(true);
+        when(userRepository.existsByGlobalAdminTrue()).thenReturn(true);
         new AdminBootstrapRunner(enabled, userRepository, passwordEncoder)
                 .run(new DefaultApplicationArguments());
         verify(userRepository, never()).save(any());

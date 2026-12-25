@@ -12,6 +12,7 @@ import com.id.k3.familytree.relationship.dto.CreatePartnershipRequest;
 import com.id.k3.familytree.relationship.dto.ParentChildResponse;
 import com.id.k3.familytree.relationship.dto.PartnershipResponse;
 import com.id.k3.familytree.relationship.dto.UpdatePartnershipRequest;
+import com.id.k3.familytree.security.FamilyContextService;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -36,15 +37,17 @@ public class RelationshipService {
     private final PersonRepository personRepository;
     private final PersonService personService;
     private final RelationshipMapper relationshipMapper;
+    private final FamilyContextService familyContextService;
 
     @Transactional
     public ParentChildResponse createParentChild(CreateParentChildRequest request) {
+        Long familyId = familyContextService.requireCurrentFamilyId();
         if (Objects.equals(request.parentId(), request.childId())) {
             throw new DomainValidationException("A person cannot be their own parent");
         }
 
-        Person parent = findPersonOrThrow(request.parentId());
-        Person child = findPersonOrThrow(request.childId());
+        Person parent = findPersonOrThrow(request.parentId(), familyId);
+        Person child = findPersonOrThrow(request.childId(), familyId);
 
         if (parentChildRepository.existsByParentIdAndChildId(parent.getId(), child.getId())) {
             throw new ResourceConflictException("Parent-child relationship already exists");
@@ -55,25 +58,29 @@ public class RelationshipService {
         ParentChildRelationship saved =
                 parentChildRepository.save(new ParentChildRelationship(parent, child));
         log.info(
-                "Created parent-child relationshipId={} parentId={} childId={}",
+                "Created parent-child relationshipId={} parentId={} childId={} familyId={}",
                 saved.getId(),
                 parent.getId(),
-                child.getId());
+                child.getId(),
+                familyId);
         return relationshipMapper.toParentChildResponse(saved);
     }
 
     @Transactional
     public void deleteParentChild(Long relationshipId) {
-        if (!parentChildRepository.existsById(relationshipId)) {
-            throw new ResourceNotFoundException("Parent-child relationship not found with id: " + relationshipId);
-        }
-        parentChildRepository.deleteById(relationshipId);
-        log.info("Deleted parent-child relationshipId={}", relationshipId);
+        Long familyId = familyContextService.requireCurrentFamilyId();
+        ParentChildRelationship relationship = parentChildRepository
+                .findByIdAndParentFamilyId(relationshipId, familyId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Parent-child relationship not found with id: " + relationshipId));
+        parentChildRepository.delete(relationship);
+        log.info("Deleted parent-child relationshipId={} familyId={}", relationshipId, familyId);
     }
 
     @Transactional(readOnly = true)
     public List<ParentChildResponse> getParents(Long personId) {
-        ensurePersonExists(personId);
+        Long familyId = familyContextService.requireCurrentFamilyId();
+        ensurePersonExists(personId, familyId);
         return parentChildRepository.findByChildIdWithPersons(personId).stream()
                 .map(relationshipMapper::toParentChildResponse)
                 .toList();
@@ -81,7 +88,8 @@ public class RelationshipService {
 
     @Transactional(readOnly = true)
     public List<ParentChildResponse> getChildren(Long personId) {
-        ensurePersonExists(personId);
+        Long familyId = familyContextService.requireCurrentFamilyId();
+        ensurePersonExists(personId, familyId);
         return parentChildRepository.findByParentIdWithPersons(personId).stream()
                 .map(relationshipMapper::toParentChildResponse)
                 .toList();
@@ -89,7 +97,8 @@ public class RelationshipService {
 
     @Transactional(readOnly = true)
     public List<PersonResponse> getSiblings(Long personId) {
-        ensurePersonExists(personId);
+        Long familyId = familyContextService.requireCurrentFamilyId();
+        ensurePersonExists(personId, familyId);
         List<Long> parentIds = parentChildRepository.findParentIdsByChildIdIn(List.of(personId));
         if (parentIds.isEmpty()) {
             return List.of();
@@ -100,13 +109,14 @@ public class RelationshipService {
 
     @Transactional
     public PartnershipResponse createPartnership(CreatePartnershipRequest request) {
+        Long familyId = familyContextService.requireCurrentFamilyId();
         if (Objects.equals(request.personAId(), request.personBId())) {
             throw new DomainValidationException("A person cannot form a partnership with themselves");
         }
         validateDateRange(request.startDate(), request.endDate());
 
-        Person p1 = findPersonOrThrow(request.personAId());
-        Person p2 = findPersonOrThrow(request.personBId());
+        Person p1 = findPersonOrThrow(request.personAId(), familyId);
+        Person p2 = findPersonOrThrow(request.personBId(), familyId);
 
         // Store canonical personA.id < personB.id ordering so unordered pairs stay unique.
         Person first = p1.getId() < p2.getId() ? p1 : p2;
@@ -119,19 +129,21 @@ public class RelationshipService {
         PartnershipRelationship saved = partnershipRepository.save(new PartnershipRelationship(
                 first, second, request.status(), request.startDate(), request.endDate()));
         log.info(
-                "Created partnership relationshipId={} personAId={} personBId={} status={}",
+                "Created partnership relationshipId={} personAId={} personBId={} status={} familyId={}",
                 saved.getId(),
                 first.getId(),
                 second.getId(),
-                saved.getStatus());
+                saved.getStatus(),
+                familyId);
         return relationshipMapper.toPartnershipResponse(saved);
     }
 
     @Transactional
     public PartnershipResponse updatePartnership(Long relationshipId, UpdatePartnershipRequest request) {
+        Long familyId = familyContextService.requireCurrentFamilyId();
         validateDateRange(request.startDate(), request.endDate());
         PartnershipRelationship partnership = partnershipRepository
-                .findById(relationshipId)
+                .findByIdAndPersonAFamilyId(relationshipId, familyId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Partnership relationship not found with id: " + relationshipId));
 
@@ -140,23 +152,29 @@ public class RelationshipService {
         partnership.setEndDate(request.endDate());
         PartnershipRelationship saved = partnershipRepository.save(partnership);
 
-        log.info("Updated partnership relationshipId={} status={}", saved.getId(), saved.getStatus());
+        log.info(
+                "Updated partnership relationshipId={} status={} familyId={}",
+                saved.getId(),
+                saved.getStatus(),
+                familyId);
         return relationshipMapper.toPartnershipResponse(saved);
     }
 
     @Transactional
     public void deletePartnership(Long relationshipId) {
-        if (!partnershipRepository.existsById(relationshipId)) {
-            throw new ResourceNotFoundException(
-                    "Partnership relationship not found with id: " + relationshipId);
-        }
-        partnershipRepository.deleteById(relationshipId);
-        log.info("Deleted partnership relationshipId={}", relationshipId);
+        Long familyId = familyContextService.requireCurrentFamilyId();
+        PartnershipRelationship partnership = partnershipRepository
+                .findByIdAndPersonAFamilyId(relationshipId, familyId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Partnership relationship not found with id: " + relationshipId));
+        partnershipRepository.delete(partnership);
+        log.info("Deleted partnership relationshipId={} familyId={}", relationshipId, familyId);
     }
 
     @Transactional(readOnly = true)
     public List<PartnershipResponse> getPartnerships(Long personId) {
-        ensurePersonExists(personId);
+        Long familyId = familyContextService.requireCurrentFamilyId();
+        ensurePersonExists(personId, familyId);
         return partnershipRepository.findAllByPersonIdWithPersons(personId).stream()
                 .map(relationshipMapper::toPartnershipResponse)
                 .toList();
@@ -187,14 +205,14 @@ public class RelationshipService {
         }
     }
 
-    private Person findPersonOrThrow(Long id) {
+    private Person findPersonOrThrow(Long id, Long familyId) {
         return personRepository
-                .findById(id)
+                .findByIdAndFamilyId(id, familyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Person not found with id: " + id));
     }
 
-    private void ensurePersonExists(Long id) {
-        if (!personRepository.existsById(id)) {
+    private void ensurePersonExists(Long id, Long familyId) {
+        if (!personRepository.existsByIdAndFamilyId(id, familyId)) {
             throw new ResourceNotFoundException("Person not found with id: " + id);
         }
     }

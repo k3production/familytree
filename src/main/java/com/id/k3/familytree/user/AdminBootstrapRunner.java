@@ -2,7 +2,6 @@ package com.id.k3.familytree.user;
 
 import com.id.k3.familytree.config.BootstrapAdminProperties;
 import java.util.Locale;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
@@ -12,7 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Seeds an initial ADMIN account on startup when enabled and no ADMIN exists in the database.
+ * Seeds an initial global ADMIN account on startup when enabled and no global ADMIN exists in the database.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -29,7 +28,7 @@ public class AdminBootstrapRunner implements ApplicationRunner {
         if (!properties.enabled()) {
             return;
         }
-        if (userRepository.existsByRole(UserRole.ADMIN)) {
+        if (userRepository.existsByGlobalAdminTrue()) {
             return;
         }
         if (isBlank(properties.username()) || isBlank(properties.password())) {
@@ -51,12 +50,11 @@ public class AdminBootstrapRunner implements ApplicationRunner {
                 passwordEncoder.encode(properties.password()),
                 fullName,
                 normalizedEmail,
-                UserRole.ADMIN,
                 true,
-                Map.of());
+                true);
 
         userRepository.save(admin);
-        log.info("Seeded initial bootstrap ADMIN user username={}", normalizedUsername);
+        log.info("Seeded initial bootstrap global ADMIN user username={}", normalizedUsername);
     }
 
     private boolean isBlank(String value) {

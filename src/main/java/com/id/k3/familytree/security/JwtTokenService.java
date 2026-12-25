@@ -19,10 +19,16 @@ import org.springframework.stereotype.Service;
 @Service
 public class JwtTokenService {
 
+    public static final String ACTIVE_FAMILY_ID_CLAIM = "activeFamilyId";
+
     private final JwtEncoder jwtEncoder;
     private final JwtProperties jwtProperties;
 
     public IssuedToken issueToken(AppUserDetails userDetails) {
+        return issueToken(userDetails, userDetails.getActiveFamilyId());
+    }
+
+    public IssuedToken issueToken(AppUserDetails userDetails, Long activeFamilyId) {
         Instant now = Instant.now();
         Instant expiresAt = now.plus(jwtProperties.expiration());
         List<String> authorities = userDetails.getAuthorities().stream()
@@ -30,20 +36,24 @@ public class JwtTokenService {
                 .sorted()
                 .toList();
 
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        JwtClaimsSet.Builder claimsBuilder = JwtClaimsSet.builder()
                 .issuer(jwtProperties.issuer())
                 .issuedAt(now)
                 .expiresAt(expiresAt)
                 .subject(userDetails.getUsername())
                 .claim("role", userDetails.getRole().name())
-                .claim("authorities", authorities)
-                .build();
+                .claim("authorities", authorities);
+
+        if (activeFamilyId != null) {
+            claimsBuilder.claim(ACTIVE_FAMILY_ID_CLAIM, activeFamilyId);
+        }
 
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        String tokenValue = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        String tokenValue = jwtEncoder.encode(JwtEncoderParameters.from(header, claimsBuilder.build())).getTokenValue();
 
-        return new IssuedToken(tokenValue, jwtProperties.expiration().toSeconds(), authorities);
+        return new IssuedToken(tokenValue, jwtProperties.expiration().toSeconds(), activeFamilyId, authorities);
     }
 
-    public record IssuedToken(String tokenValue, long expiresInSeconds, List<String> authorities) {}
+    public record IssuedToken(
+            String tokenValue, long expiresInSeconds, Long activeFamilyId, List<String> authorities) {}
 }

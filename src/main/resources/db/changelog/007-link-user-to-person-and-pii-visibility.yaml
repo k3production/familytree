@@ -1,0 +1,31 @@
+databaseChangeLog:
+  - changeSet:
+      id: 009-link-user-to-person-and-pii-visibility
+      author: familytree
+      changes:
+        - addColumn:
+            tableName: app_user
+            columns:
+              - column:
+                  name: person_id
+                  type: BIGINT
+                  constraints:
+                    nullable: true
+                    unique: true
+                    uniqueConstraintName: uk_app_user_person_id
+        - addForeignKeyConstraint:
+            baseTableName: app_user
+            baseColumnNames: person_id
+            constraintName: fk_app_user_person
+            referencedTableName: person
+            referencedColumnNames: id
+            onDelete: SET NULL
+        - addColumn:
+            tableName: person
+            columns:
+              - column:
+                  name: pii_visibility
+                  type: VARCHAR(30)
+                  defaultValue: MASKED
+                  constraints:
+                    nullable: false

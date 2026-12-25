@@ -24,7 +24,7 @@ class LocalFilePhotoStorageTest {
     @Test
     void storesLoadsAndDeletesPhotoWithinBaseDirectory() throws Exception {
         LocalFilePhotoStorage storage = createStorage();
-        byte[] bytes = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01};
+        byte[] bytes = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01};
         String key = "persons/42/avatar.jpg";
 
         storage.store(key, bytes);
@@ -40,13 +40,14 @@ class LocalFilePhotoStorageTest {
     @Test
     void rejectsPathTraversalAndAbsoluteKeys() {
         LocalFilePhotoStorage storage = createStorage();
-        byte[] bytes = new byte[] {1, 2, 3};
+        byte[] bytes = {1, 2, 3};
 
         assertThatThrownBy(() -> storage.store("../escape.jpg", bytes))
                 .isInstanceOf(PhotoStorageException.class);
         assertThatThrownBy(() -> storage.store("persons/1/../../escape.jpg", bytes))
                 .isInstanceOf(PhotoStorageException.class);
-        assertThatThrownBy(() -> storage.store(tempDir.resolve("abs.jpg").toAbsolutePath().toString(), bytes))
+        String absoluteKey = tempDir.resolve("abs.jpg").toAbsolutePath().toString();
+        assertThatThrownBy(() -> storage.store(absoluteKey, bytes))
                 .isInstanceOf(PhotoStorageException.class);
     }
 }

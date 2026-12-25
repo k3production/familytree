@@ -9,7 +9,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.util.StringUtils;
 
 /**
- * JPA Criteria specifications for dynamic person search.
+ * JPA Criteria specifications for dynamic family-scoped person search.
  */
 public final class PersonSpecifications {
 
@@ -17,15 +17,15 @@ public final class PersonSpecifications {
 
     private PersonSpecifications() {}
 
-    public static Specification<Person> matchesCriteria(PersonSearchCriteria criteria) {
+    public static Specification<Person> matchesCriteria(Long familyId, PersonSearchCriteria criteria) {
         return (root, query, cb) -> {
-            if (criteria == null) {
-                return cb.conjunction();
-            }
-
             List<Predicate> predicates = new ArrayList<>();
-            addContainsIgnoreCase(predicates, root.get("fullName"), criteria.fullName(), cb);
-            addContainsIgnoreCase(predicates, root.get("alias"), criteria.alias(), cb);
+            predicates.add(cb.equal(root.get("familyId"), familyId));
+
+            if (criteria != null) {
+                addContainsIgnoreCase(predicates, root.get("fullName"), criteria.fullName(), cb);
+                addContainsIgnoreCase(predicates, root.get("alias"), criteria.alias(), cb);
+            }
 
             return cb.and(predicates.toArray(Predicate[]::new));
         };

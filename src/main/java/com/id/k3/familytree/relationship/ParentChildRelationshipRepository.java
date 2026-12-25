@@ -2,6 +2,7 @@ package com.id.k3.familytree.relationship;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,6 +13,8 @@ import org.springframework.data.repository.query.Param;
 public interface ParentChildRelationshipRepository extends JpaRepository<ParentChildRelationship, Long> {
 
     boolean existsByParentIdAndChildId(Long parentId, Long childId);
+
+    Optional<ParentChildRelationship> findByIdAndParentFamilyId(Long id, Long familyId);
 
     @Query("""
             select r from ParentChildRelationship r
@@ -33,6 +36,9 @@ public interface ParentChildRelationshipRepository extends JpaRepository<ParentC
 
     @Query("select r.parent.id from ParentChildRelationship r where r.child.id in :childIds")
     List<Long> findParentIdsByChildIdIn(@Param("childIds") Collection<Long> childIds);
+
+    @Query("select r.child.id from ParentChildRelationship r where r.parent.id in :parentIds")
+    List<Long> findChildIdsByParentIdIn(@Param("parentIds") Collection<Long> parentIds);
 
     @Query("select distinct r.child.id from ParentChildRelationship r where r.parent.id in :parentIds and r.child.id <> :excludeChildId")
     List<Long> findSiblingIds(@Param("parentIds") Collection<Long> parentIds, @Param("excludeChildId") Long excludeChildId);

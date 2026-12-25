@@ -16,5 +16,7 @@ public interface PersonPhotoRepository extends JpaRepository<PersonPhoto, Long> 
 
     Optional<PersonPhoto> findByIdAndPersonId(Long id, Long personId);
 
+    Optional<PersonPhoto> findByIdAndPersonIdAndPersonFamilyId(Long id, Long personId, Long familyId);
+
     boolean existsByPersonId(Long personId);
 }

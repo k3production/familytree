@@ -52,6 +52,9 @@ familytree:
   photo:
     base-dir: ${PHOTO_STORAGE_DIR:./data/photos}
     max-file-size-bytes: 1048576
+    max-width: ${PHOTO_MAX_WIDTH:4096}
+    max-height: ${PHOTO_MAX_HEIGHT:4096}
+    max-pixels: ${PHOTO_MAX_PIXELS:16000000}
     allowed-content-types:
       - image/jpeg
       - image/png

@@ -7,6 +7,7 @@ import com.id.k3.familytree.person.PersonRepository;
 import com.id.k3.familytree.photo.PhotoContentValidator.ValidatedPhoto;
 import com.id.k3.familytree.photo.dto.PersonPhotoResponse;
 import com.id.k3.familytree.photo.dto.PhotoContent;
+import com.id.k3.familytree.security.FamilyContextService;
 import com.id.k3.familytree.security.PiiAuditLogger;
 import java.io.IOException;
 import java.time.Instant;
@@ -42,11 +43,13 @@ public class PersonPhotoService {
     private final PersonPhotoMapper personPhotoMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final PiiAuditLogger piiAuditLogger;
+    private final FamilyContextService familyContextService;
 
     @Transactional
     public PersonPhotoResponse upload(Long personId, MultipartFile file, String caption, Boolean primary) {
+        Long familyId = familyContextService.requireCurrentFamilyId();
         Person person = personRepository
-                .findById(personId)
+                .findByIdAndFamilyId(personId, familyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Person not found with id: " + personId));
 
         if (file == null || file.isEmpty()) {
@@ -64,7 +67,7 @@ public class PersonPhotoService {
             clearPrimaryFlag(personId);
         }
 
-        String storageKey = "persons/" + personId + "/" + UUID.randomUUID() + validated.extension();
+        String storageKey = "families/" + familyId + "/persons/" + personId + "/" + UUID.randomUUID() + validated.extension();
         photoStorage.store(storageKey, sanitizedContent);
         eventPublisher.publishEvent(new PhotoFileStoredEvent(storageKey));
 
@@ -86,15 +89,20 @@ public class PersonPhotoService {
 
     @Transactional(readOnly = true)
     public List<PersonPhotoResponse> listByPerson(Long personId) {
-        if (!personRepository.existsById(personId)) {
+        Long familyId = familyContextService.requireCurrentFamilyId();
+        if (!personRepository.existsByIdAndFamilyId(personId, familyId)) {
             throw new ResourceNotFoundException("Person not found with id: " + personId);
         }
         piiAuditLogger.logPersonAccess("PHOTO_LIST", personId);
-        return findPhotosByPersonId(personId);
+        return loadPhotosByPersonId(personId);
     }
 
     @Transactional(readOnly = true)
     public List<PersonPhotoResponse> findPhotosByPersonId(Long personId) {
+        return loadPhotosByPersonId(personId);
+    }
+
+    private List<PersonPhotoResponse> loadPhotosByPersonId(Long personId) {
         return personPhotoRepository.findByPersonIdOrderByPrimaryDescCreatedAtAscIdAsc(personId).stream()
                 .map(personPhotoMapper::toResponse)
                 .toList();
@@ -172,8 +180,9 @@ public class PersonPhotoService {
     }
 
     private PersonPhoto findPhotoOrThrow(Long personId, Long photoId) {
+        Long familyId = familyContextService.requireCurrentFamilyId();
         return personPhotoRepository
-                .findByIdAndPersonId(photoId, personId)
+                .findByIdAndPersonIdAndPersonFamilyId(photoId, personId, familyId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Photo not found with id: " + photoId + " for person: " + personId));
     }

@@ -1,0 +1,50 @@
+databaseChangeLog:
+  - changeSet:
+      id: 011-seed-default-email-additional-field
+      author: familytree
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: 0
+            sql: SELECT COUNT(*) FROM additional_field_definition WHERE LOWER(name) = 'email'
+      changes:
+        - insert:
+            tableName: additional_field_definition
+            columns:
+              - column:
+                  name: name
+                  value: email
+              - column:
+                  name: display_name
+                  value: Email
+              - column:
+                  name: field_type
+                  value: STRING
+              - column:
+                  name: sensitive
+                  valueBoolean: true
+
+  - changeSet:
+      id: 012-seed-default-phone-additional-field
+      author: familytree
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: 0
+            sql: SELECT COUNT(*) FROM additional_field_definition WHERE LOWER(name) = 'phone'
+      changes:
+        - insert:
+            tableName: additional_field_definition
+            columns:
+              - column:
+                  name: name
+                  value: phone
+              - column:
+                  name: display_name
+                  value: Phone
+              - column:
+                  name: field_type
+                  value: STRING
+              - column:
+                  name: sensitive
+                  valueBoolean: true

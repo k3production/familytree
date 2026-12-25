@@ -2,6 +2,7 @@ package com.id.k3.familytree.user;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -54,14 +55,18 @@ class UserControllerTest {
                 "editor",
                 "Family Editor",
                 "editor@example.com",
+                false,
                 UserRole.USER,
                 true,
+                1L,
+                5L,
                 Map.of(ControllerModule.PERSON, AccessLevel.READ),
+                List.of(),
                 Instant.parse("2026-01-01T00:00:00Z"),
                 Instant.parse("2026-01-01T00:00:00Z"));
 
         when(userService.create(any(CreateUserRequest.class))).thenReturn(created);
-        when(userService.list(any(Pageable.class)))
+        when(userService.list(isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(created), PageRequest.of(0, 20), 1));
         when(userService.updateControllerAccess(eq(10L), any(UpdateControllerAccessRequest.class)))
                 .thenReturn(new UserResponse(
@@ -69,9 +74,13 @@ class UserControllerTest {
                         "editor",
                         "Family Editor",
                         "editor@example.com",
+                        false,
                         UserRole.USER,
                         true,
+                        1L,
+                        5L,
                         Map.of(ControllerModule.PERSON, AccessLevel.READ_WRITE),
+                        List.of(),
                         Instant.parse("2026-01-01T00:00:00Z"),
                         Instant.parse("2026-01-02T00:00:00Z")));
 
@@ -84,6 +93,7 @@ class UserControllerTest {
                                   "fullName": "Family Editor",
                                   "email": "editor@example.com",
                                   "role": "USER",
+                                  "personId": 5,
                                   "controllerAccess": {
                                     "PERSON": "READ"
                                   }
@@ -92,6 +102,7 @@ class UserControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "http://localhost/users/10"))
                 .andExpect(jsonPath("$.username").value("editor"))
+                .andExpect(jsonPath("$.personId").value(5))
                 .andExpect(jsonPath("$.passwordHash").doesNotExist())
                 .andExpect(jsonPath("$.controllerAccess.PERSON").value("READ"));
 

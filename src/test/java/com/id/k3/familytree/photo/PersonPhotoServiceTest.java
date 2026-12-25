@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -14,12 +15,12 @@ import com.id.k3.familytree.person.PersonRepository;
 import com.id.k3.familytree.person.PersonSex;
 import com.id.k3.familytree.photo.dto.PersonPhotoResponse;
 import com.id.k3.familytree.photo.dto.PhotoContent;
+import com.id.k3.familytree.security.FamilyContextService;
 import com.id.k3.familytree.security.PiiAuditLogger;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -55,22 +56,28 @@ class PersonPhotoServiceTest {
     @Mock
     private PiiAuditLogger piiAuditLogger;
 
+    @Mock
+    private FamilyContextService familyContextService;
+
     private PersonPhotoService service;
 
     @BeforeEach
     void setUp() {
-        PhotoContentValidator validator = new PhotoContentValidator(
-                new PhotoStorageProperties("./data/photos", 1024 * 1024, Set.of("image/jpeg", "image/png")));
+        lenient().when(familyContextService.requireCurrentFamilyId()).thenReturn(1L);
+        PhotoStorageProperties properties =
+                new PhotoStorageProperties("./data/photos", 1024 * 1024, Set.of("image/jpeg", "image/png"));
+        PhotoContentValidator validator = new PhotoContentValidator(properties);
         PersonPhotoMapper mapper = Mappers.getMapper(PersonPhotoMapper.class);
         service = new PersonPhotoService(
                 personRepository,
                 personPhotoRepository,
                 photoStorage,
                 validator,
-                new PhotoMetadataStripper(),
+                new PhotoMetadataStripper(properties),
                 mapper,
                 eventPublisher,
-                piiAuditLogger);
+                piiAuditLogger,
+                familyContextService);
     }
 
     private static byte[] createValidJpeg() {
@@ -86,12 +93,12 @@ class PersonPhotoServiceTest {
 
     @Test
     void uploadStoresFirstPhotoAsPrimaryAndPublishesRollbackGuard() {
-        Person person = new Person("Putu Ady", LocalDate.of(1975, 10, 6), "Denpasar", PersonSex.M, null, null);
+        Person person = new Person("Putu Ady", "1975-10-06", "Denpasar", PersonSex.M, null, null);
         ReflectionTestUtils.setField(person, "id", 10L);
 
         MockMultipartFile file = new MockMultipartFile("file", "folder/portrait.jpg", "image/jpeg", SAMPLE_JPEG);
 
-        when(personRepository.findById(10L)).thenReturn(Optional.of(person));
+        when(personRepository.findByIdAndFamilyId(10L, 1L)).thenReturn(Optional.of(person));
         when(personPhotoRepository.existsByPersonId(10L)).thenReturn(false);
         when(personPhotoRepository.save(any(PersonPhoto.class))).thenAnswer(invocation -> {
             PersonPhoto entity = invocation.getArgument(0);
@@ -116,7 +123,7 @@ class PersonPhotoServiceTest {
     @Test
     void uploadThrowsNotFoundWhenPersonMissing() {
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", SAMPLE_JPEG);
-        when(personRepository.findById(99L)).thenReturn(Optional.empty());
+        when(personRepository.findByIdAndFamilyId(99L, 1L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.upload(99L, file, null, null))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -124,14 +131,14 @@ class PersonPhotoServiceTest {
 
     @Test
     void loadContentReturnsResourceAndHeadersMetadata() {
-        Person person = new Person("Made Diaz", LocalDate.of(1983, 5, 28), "Denpasar", PersonSex.M, null, null);
+        Person person = new Person("Made Diaz", "1983-05-28", "Denpasar", PersonSex.M, null, null);
         ReflectionTestUtils.setField(person, "id", 3L);
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         PersonPhoto photo = new PersonPhoto(
                 person, "persons/3/uuid.jpg", "image/jpeg", SAMPLE_JPEG.length, "pic.jpg", null, true, now);
         ReflectionTestUtils.setField(photo, "id", 7L);
 
-        when(personPhotoRepository.findByIdAndPersonId(7L, 3L)).thenReturn(Optional.of(photo));
+        when(personPhotoRepository.findByIdAndPersonIdAndPersonFamilyId(7L, 3L, 1L)).thenReturn(Optional.of(photo));
         when(photoStorage.load("persons/3/uuid.jpg")).thenReturn(new ByteArrayResource(SAMPLE_JPEG));
 
         PhotoContent content = service.loadContent(3L, 7L);
@@ -143,7 +150,7 @@ class PersonPhotoServiceTest {
 
     @Test
     void deletePromotesNextPrimaryAndPublishesPostCommitCleanupEvent() {
-        Person person = new Person("Made Diaz", LocalDate.of(1983, 5, 28), "Denpasar", PersonSex.M, null, null);
+        Person person = new Person("Made Diaz", "1983-05-28", "Denpasar", PersonSex.M, null, null);
         ReflectionTestUtils.setField(person, "id", 3L);
         PersonPhoto primaryPhoto = new PersonPhoto(
                 person, "persons/3/p1.jpg", "image/jpeg", 10L, null, null, true, Instant.now());
@@ -152,7 +159,7 @@ class PersonPhotoServiceTest {
                 person, "persons/3/p2.jpg", "image/jpeg", 10L, null, null, false, Instant.now());
         ReflectionTestUtils.setField(secondaryPhoto, "id", 2L);
 
-        when(personPhotoRepository.findByIdAndPersonId(1L, 3L)).thenReturn(Optional.of(primaryPhoto));
+        when(personPhotoRepository.findByIdAndPersonIdAndPersonFamilyId(1L, 3L, 1L)).thenReturn(Optional.of(primaryPhoto));
         when(personPhotoRepository.findByPersonIdOrderByPrimaryDescCreatedAtAscIdAsc(3L))
                 .thenReturn(List.of(secondaryPhoto));
 
@@ -166,7 +173,7 @@ class PersonPhotoServiceTest {
 
     @Test
     void findPhotosByPersonIdsGroupsResponsesByPersonId() {
-        Person p1 = new Person("Person One", LocalDate.of(1980, 1, 1), "Bali", PersonSex.M, null, null);
+        Person p1 = new Person("Person One", "1980-01-01", "Bali", PersonSex.M, null, null);
         ReflectionTestUtils.setField(p1, "id", 1L);
         PersonPhoto photo = new PersonPhoto(
                 p1, "persons/1/a.jpg", "image/jpeg", 10L, null, null, true, Instant.now());
@@ -184,7 +191,7 @@ class PersonPhotoServiceTest {
 
     @Test
     void scheduleCleanupForPersonPublishesDeleteEventForAllStoredPhotos() {
-        Person p7 = new Person("Seven", LocalDate.of(1990, 1, 1), "Bali", PersonSex.M, null, null);
+        Person p7 = new Person("Seven", "1990-01-01", "Bali", PersonSex.M, null, null);
         ReflectionTestUtils.setField(p7, "id", 7L);
         PersonPhoto photo = new PersonPhoto(
                 p7, "persons/7/abc.jpg", "image/jpeg", 1234L, "portrait.jpg", null, true, Instant.now());

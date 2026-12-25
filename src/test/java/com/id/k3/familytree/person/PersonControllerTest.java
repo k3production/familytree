@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -21,6 +22,7 @@ import com.id.k3.familytree.person.dto.CreatePersonRequest;
 import com.id.k3.familytree.person.dto.PersonAdditionalFieldDto;
 import com.id.k3.familytree.person.dto.PersonResponse;
 import com.id.k3.familytree.person.dto.PersonSearchCriteria;
+import com.id.k3.familytree.person.dto.UpdateOwnPrivacyRequest;
 import com.id.k3.familytree.person.dto.UpdatePersonRequest;
 import com.id.k3.familytree.security.AppJwtAuthenticationConverter;
 import com.id.k3.familytree.security.ProblemDetailSecurityHandlers;
@@ -65,6 +67,7 @@ class PersonControllerTest {
                 PersonSex.M,
                 "Surata",
                 "Jl. Merdeka 1",
+                PiiVisibility.MASKED,
                 List.of(new PersonAdditionalFieldDto(
                         "height_cm", "Height", AdditionalFieldType.NUMBER, new BigDecimal("170"))),
                 List.of());
@@ -97,15 +100,61 @@ class PersonControllerTest {
                         .content("""
                                 {
                                   "fullName": "",
-                                  "dateOfBirth": "2999-01-01",
-                                  "placeOfBirth": ""
+                                  "dateOfBirth": "2999-01-01"
                                 }
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Validation Error"))
                 .andExpect(jsonPath("$.errors.fullName").exists())
+                .andExpect(jsonPath("$.errors.dateOfBirth").exists());
+    }
+
+    @Test
+    void createAcceptsOptionalBirthFieldsAndYearOnlyDateOfBirth() throws Exception {
+        PersonResponse minimal = new PersonResponse(
+                11L, "Minimal Person", null, null, null, null, null, null, PiiVisibility.MASKED, List.of(), List.of());
+        when(personService.create(any(CreatePersonRequest.class))).thenReturn(minimal);
+
+        mockMvc.perform(post("/persons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Minimal Person"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.dateOfBirth").doesNotExist())
+                .andExpect(jsonPath("$.placeOfBirth").doesNotExist());
+
+        PersonResponse yearOnly = new PersonResponse(
+                12L, "Year Only", "1944", "1998", null, null, null, null, PiiVisibility.MASKED, List.of(), List.of());
+        when(personService.create(any(CreatePersonRequest.class))).thenReturn(yearOnly);
+
+        mockMvc.perform(post("/persons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Year Only",
+                                  "dateOfBirth": "1944",
+                                  "dateOfDeath": "1998"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.dateOfBirth").value("1944"))
+                .andExpect(jsonPath("$.dateOfDeath").value("1998"));
+
+        mockMvc.perform(post("/persons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Invalid Dates",
+                                  "dateOfBirth": "1990-02-30",
+                                  "dateOfDeath": "2999"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.dateOfBirth").exists())
-                .andExpect(jsonPath("$.errors.placeOfBirth").exists());
+                .andExpect(jsonPath("$.errors.dateOfDeath").exists());
     }
 
     @Test
@@ -121,7 +170,7 @@ class PersonControllerTest {
     @Test
     void searchBindsJsonCriteriaAndPageable() throws Exception {
         PersonResponse item = new PersonResponse(
-                1L, "Putu Ady", "1975-10-06", null, "Denpasar", PersonSex.M, "Ady", null, List.of(), List.of());
+                1L, "Putu Ady", "1975-10-06", null, "Denpasar", PersonSex.M, "Ady", null, PiiVisibility.MASKED, List.of(), List.of());
         when(personService.search(any(PersonSearchCriteria.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 20), 1));
 
@@ -152,6 +201,7 @@ class PersonControllerTest {
                 PersonSex.M,
                 "Diaz",
                 "Bali",
+                PiiVisibility.MASKED,
                 List.of(),
                 List.of());
         when(personService.update(eq(3L), any(UpdatePersonRequest.class))).thenReturn(updated);
@@ -199,7 +249,7 @@ class PersonControllerTest {
     void readOnlyUserCanReadPersonsButCannotWrite() throws Exception {
         when(personService.getById(1L))
                 .thenReturn(new PersonResponse(
-                        1L, "Putu", "1975", null, "Denpasar", PersonSex.M, null, null, List.of(), List.of()));
+                        1L, "Putu", "1975", null, "Denpasar", PersonSex.M, null, null, PiiVisibility.MASKED, List.of(), List.of()));
 
         mockMvc.perform(get("/persons/1")).andExpect(status().isOk());
 
@@ -257,5 +307,34 @@ class PersonControllerTest {
                         .content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Validation Error"));
+    }
+
+    @Test
+    @WithMockUser(authorities = {"ROLE_USER"})
+    void updateOwnPrivacyAllowsAuthenticatedUserWithoutPersonWriteAuthority() throws Exception {
+        PersonResponse updated = new PersonResponse(
+                4L,
+                "Spouse User",
+                "1990-05-10",
+                null,
+                "Denpasar",
+                PersonSex.F,
+                null,
+                "Jl. Raya 1",
+                PiiVisibility.UNMASKED_TO_PARENTS,
+                List.of(),
+                List.of());
+        when(personService.updateOwnPrivacy(new UpdateOwnPrivacyRequest(PiiVisibility.UNMASKED_TO_PARENTS)))
+                .thenReturn(updated);
+
+        mockMvc.perform(patch("/persons/me/privacy")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "piiVisibility": "UNMASKED_TO_PARENTS"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.piiVisibility").value("UNMASKED_TO_PARENTS"));
     }
 }

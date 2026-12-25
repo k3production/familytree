@@ -22,8 +22,10 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title("Family Tree API")
                         .version("v1")
-                        .description("REST API for managing family tree persons, dynamic additional fields, "
-                                + "photos, familial relationships, multi-generation trees, and role/module-based access control."))
+                        .description("Multi-family REST API for managing isolated family trees, persons, "
+                                + "global and family-scoped additional fields, photos, familial relationships, "
+                                + "multi-generation trees, legacy FamTree imports, and role/module-based access control. "
+                                + "Global ADMIN users switch active families via POST /auth/switch-family."))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH_SCHEME))
                 .components(new Components()
                         .addSecuritySchemes(
@@ -33,6 +35,6 @@ public class OpenApiConfig {
                                         .type(SecurityScheme.Type.HTTP)
                                         .scheme("bearer")
                                         .bearerFormat("JWT")
-                                        .description("Paste the JWT access token obtained from POST /auth/login")));
+                                        .description("Paste the JWT access token obtained from POST /auth/login or POST /auth/switch-family")));
     }
 }

@@ -9,6 +9,7 @@ import com.id.k3.familytree.relationship.dto.FamilyTreeResponse;
 import com.id.k3.familytree.relationship.dto.ParentChildEdgeDto;
 import com.id.k3.familytree.relationship.dto.PartnershipEdgeDto;
 import com.id.k3.familytree.relationship.dto.PersonTreeNodeDto;
+import com.id.k3.familytree.security.FamilyContextService;
 import com.id.k3.familytree.security.PiiAuditLogger;
 import com.id.k3.familytree.security.PiiMaskingService;
 import java.util.Comparator;
@@ -35,14 +36,16 @@ public class TreeService {
     private final TreeProperties treeProperties;
     private final PiiMaskingService piiMaskingService;
     private final PiiAuditLogger piiAuditLogger;
+    private final FamilyContextService familyContextService;
 
     @Transactional(readOnly = true)
     public FamilyTreeResponse getFamilyTree(Long rootPersonId, Integer requestedUpDepth, Integer requestedDownDepth) {
+        Long familyId = familyContextService.requireCurrentFamilyId();
         int upDepth = resolveDepth(requestedUpDepth, treeProperties.defaultUpDepth(), "upDepth");
         int downDepth = resolveDepth(requestedDownDepth, treeProperties.defaultDownDepth(), "downDepth");
 
         Person root = personRepository
-                .findById(rootPersonId)
+                .findByIdAndFamilyId(rootPersonId, familyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Person not found with id: " + rootPersonId));
 
         Map<Long, Person> personsById = new LinkedHashMap<>();
@@ -54,11 +57,15 @@ public class TreeService {
         expandGenerations(rootPersonId, downDepth, false, personsById, generationById);
         includePartners(personsById, generationById);
 
+        Set<Long> unmaskedPersonIds = piiMaskingService.resolveUnmaskedPersonIdsForCurrentUser();
+
         List<PersonTreeNodeDto> nodes = personsById.values().stream()
                 .sorted(Comparator.comparingInt((Person p) -> generationById.get(p.getId()))
                         .thenComparing(Person::getId))
                 .map(person -> piiMaskingService.mask(
-                        relationshipMapper.toTreeNode(person, generationById.get(person.getId()))))
+                        relationshipMapper.toTreeNode(person, generationById.get(person.getId())),
+                        person.getPiiVisibility(),
+                        unmaskedPersonIds))
                 .toList();
 
         piiAuditLogger.logTreeAccess(rootPersonId, personsById.keySet());

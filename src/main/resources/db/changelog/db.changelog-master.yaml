@@ -7,3 +7,17 @@ databaseChangeLog:
       file: db/changelog/003-add-users.yaml
   - include:
       file: db/changelog/004-add-person-date-of-death.yaml
+  - include:
+      file: db/changelog/005-make-birth-fields-optional.yaml
+  - include:
+      file: db/changelog/006-allow-year-only-date-of-death.yaml
+  - include:
+      file: db/changelog/007-link-user-to-person-and-pii-visibility.yaml
+  - include:
+      file: db/changelog/008-add-additional-field-sensitive.yaml
+  - include:
+      file: db/changelog/009-seed-default-additional-fields.yaml
+  - include:
+      file: db/changelog/010-add-multi-family.yaml
+  - include:
+      file: db/changelog/011-add-family-memberships.yaml

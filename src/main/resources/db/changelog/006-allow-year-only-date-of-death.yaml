@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 008-allow-year-only-date-of-death
+      author: familytree
+      changes:
+        - modifyDataType:
+            tableName: person
+            columnName: date_of_death
+            newDataType: VARCHAR(10)

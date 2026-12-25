@@ -1,0 +1,17 @@
+databaseChangeLog:
+  - changeSet:
+      id: 007-make-birth-fields-optional
+      author: familytree
+      changes:
+        - dropNotNullConstraint:
+            tableName: person
+            columnName: place_of_birth
+            columnDataType: VARCHAR(255)
+        - dropNotNullConstraint:
+            tableName: person
+            columnName: date_of_birth
+            columnDataType: DATE
+        - modifyDataType:
+            tableName: person
+            columnName: date_of_birth
+            newDataType: VARCHAR(10)
