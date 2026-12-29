@@ -13,7 +13,7 @@ WORKDIR /app
 
 RUN groupadd -r app && useradd -r -g app app
 COPY --from=build /app/target/*.jar app.jar
-RUN chown app:app app.jar
+RUN mkdir -p /data/photos && chown -R app:app app.jar /data/photos
 
 USER app
 EXPOSE 8080
