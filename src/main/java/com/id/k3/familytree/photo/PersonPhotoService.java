@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -61,15 +62,18 @@ public class PersonPhotoService {
         ValidatedPhoto validated = photoContentValidator.validate(rawContent);
         byte[] sanitizedContent = photoMetadataStripper.stripMetadata(rawContent, validated.contentType());
 
-        boolean hasExistingPhotos = personPhotoRepository.existsByPersonId(personId);
-        boolean effectivePrimary = primary != null ? primary : !hasExistingPhotos;
-        if (effectivePrimary && hasExistingPhotos) {
-            clearPrimaryFlag(personId);
-        }
-
         String storageKey = "families/" + familyId + "/persons/" + personId + "/" + UUID.randomUUID() + validated.extension();
         photoStorage.store(storageKey, sanitizedContent);
         eventPublisher.publishEvent(new PhotoFileStoredEvent(storageKey));
+
+        Optional<PersonPhoto> existingPhoto = personPhotoRepository.findByPersonId(personId);
+        if (existingPhoto.isPresent()) {
+            PersonPhoto previous = existingPhoto.get();
+            String previousStorageKey = previous.getStorageKey();
+            personPhotoRepository.delete(previous);
+            personPhotoRepository.flush();
+            eventPublisher.publishEvent(new PhotoFilesDeletedEvent(List.of(previousStorageKey)));
+        }
 
         PersonPhoto photo = new PersonPhoto(
                 person,
@@ -78,7 +82,7 @@ public class PersonPhotoService {
                 sanitizedContent.length,
                 sanitizeOriginalFilename(file.getOriginalFilename()),
                 normalizedCaption,
-                effectivePrimary,
+                true,
                 Instant.now());
         PersonPhoto saved = personPhotoRepository.save(photo);
 
@@ -146,7 +150,6 @@ public class PersonPhotoService {
     public PersonPhotoResponse setPrimary(Long personId, Long photoId) {
         PersonPhoto target = findPhotoOrThrow(personId, photoId);
         if (!target.isPrimary()) {
-            clearPrimaryFlag(personId);
             target.setPrimary(true);
             target = personPhotoRepository.save(target);
         }
@@ -159,20 +162,9 @@ public class PersonPhotoService {
     public void delete(Long personId, Long photoId) {
         PersonPhoto photo = findPhotoOrThrow(personId, photoId);
         String storageKey = photo.getStorageKey();
-        boolean wasPrimary = photo.isPrimary();
 
         personPhotoRepository.delete(photo);
         personPhotoRepository.flush();
-
-        if (wasPrimary) {
-            List<PersonPhoto> remaining =
-                    personPhotoRepository.findByPersonIdOrderByPrimaryDescCreatedAtAscIdAsc(personId);
-            if (!remaining.isEmpty()) {
-                PersonPhoto nextPrimary = remaining.getFirst();
-                nextPrimary.setPrimary(true);
-                personPhotoRepository.save(nextPrimary);
-            }
-        }
 
         eventPublisher.publishEvent(new PhotoFilesDeletedEvent(List.of(storageKey)));
         piiAuditLogger.logPersonPhotoAccess("PHOTO_DELETE", personId, photoId);
@@ -185,16 +177,6 @@ public class PersonPhotoService {
                 .findByIdAndPersonIdAndPersonFamilyId(photoId, personId, familyId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Photo not found with id: " + photoId + " for person: " + personId));
-    }
-
-    private void clearPrimaryFlag(Long personId) {
-        List<PersonPhoto> existing = personPhotoRepository.findByPersonIdOrderByPrimaryDescCreatedAtAscIdAsc(personId);
-        for (PersonPhoto photo : existing) {
-            if (photo.isPrimary()) {
-                photo.setPrimary(false);
-            }
-        }
-        personPhotoRepository.saveAll(existing);
     }
 
     private byte[] readBytes(MultipartFile file) {

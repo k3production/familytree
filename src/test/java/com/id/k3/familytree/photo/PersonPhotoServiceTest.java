@@ -99,7 +99,7 @@ class PersonPhotoServiceTest {
         MockMultipartFile file = new MockMultipartFile("file", "folder/portrait.jpg", "image/jpeg", SAMPLE_JPEG);
 
         when(personRepository.findByIdAndFamilyId(10L, 1L)).thenReturn(Optional.of(person));
-        when(personPhotoRepository.existsByPersonId(10L)).thenReturn(false);
+        when(personPhotoRepository.findByPersonId(10L)).thenReturn(Optional.empty());
         when(personPhotoRepository.save(any(PersonPhoto.class))).thenAnswer(invocation -> {
             PersonPhoto entity = invocation.getArgument(0);
             ReflectionTestUtils.setField(entity, "id", 100L);
@@ -118,6 +118,37 @@ class PersonPhotoServiceTest {
         verify(photoStorage).store(anyString(), any(byte[].class));
         verify(eventPublisher).publishEvent(any(PhotoFileStoredEvent.class));
         verify(piiAuditLogger).logPersonPhotoAccess("PHOTO_UPLOAD", 10L, 100L);
+    }
+
+    @Test
+    void uploadReplacesExistingPhotoAndSchedulesOldFileCleanup() {
+        Person person = new Person("Putu Ady", "1975-10-06", "Denpasar", PersonSex.M, null, null);
+        ReflectionTestUtils.setField(person, "id", 10L);
+        PersonPhoto existing = new PersonPhoto(
+                person, "families/1/persons/10/old.jpg", "image/jpeg", 50L, "old.jpg", "Old", true, Instant.now());
+        ReflectionTestUtils.setField(existing, "id", 99L);
+
+        MockMultipartFile file = new MockMultipartFile("file", "new.jpg", "image/jpeg", SAMPLE_JPEG);
+
+        when(personRepository.findByIdAndFamilyId(10L, 1L)).thenReturn(Optional.of(person));
+        when(personPhotoRepository.findByPersonId(10L)).thenReturn(Optional.of(existing));
+        when(personPhotoRepository.save(any(PersonPhoto.class))).thenAnswer(invocation -> {
+            PersonPhoto entity = invocation.getArgument(0);
+            ReflectionTestUtils.setField(entity, "id", 101L);
+            return entity;
+        });
+
+        PersonPhotoResponse response = service.upload(10L, file, "New portrait", false);
+
+        assertThat(response.id()).isEqualTo(101L);
+        assertThat(response.caption()).isEqualTo("New portrait");
+        assertThat(response.primary()).isTrue();
+
+        verify(personPhotoRepository).delete(existing);
+        verify(personPhotoRepository).flush();
+        verify(eventPublisher).publishEvent(new PhotoFilesDeletedEvent(List.of("families/1/persons/10/old.jpg")));
+        verify(eventPublisher).publishEvent(any(PhotoFileStoredEvent.class));
+        verify(piiAuditLogger).logPersonPhotoAccess("PHOTO_UPLOAD", 10L, 101L);
     }
 
     @Test
@@ -149,25 +180,20 @@ class PersonPhotoServiceTest {
     }
 
     @Test
-    void deletePromotesNextPrimaryAndPublishesPostCommitCleanupEvent() {
+    void deleteRemovesPhotoAndPublishesPostCommitCleanupEvent() {
         Person person = new Person("Made Diaz", "1983-05-28", "Denpasar", PersonSex.M, null, null);
         ReflectionTestUtils.setField(person, "id", 3L);
         PersonPhoto primaryPhoto = new PersonPhoto(
                 person, "persons/3/p1.jpg", "image/jpeg", 10L, null, null, true, Instant.now());
         ReflectionTestUtils.setField(primaryPhoto, "id", 1L);
-        PersonPhoto secondaryPhoto = new PersonPhoto(
-                person, "persons/3/p2.jpg", "image/jpeg", 10L, null, null, false, Instant.now());
-        ReflectionTestUtils.setField(secondaryPhoto, "id", 2L);
 
-        when(personPhotoRepository.findByIdAndPersonIdAndPersonFamilyId(1L, 3L, 1L)).thenReturn(Optional.of(primaryPhoto));
-        when(personPhotoRepository.findByPersonIdOrderByPrimaryDescCreatedAtAscIdAsc(3L))
-                .thenReturn(List.of(secondaryPhoto));
+        when(personPhotoRepository.findByIdAndPersonIdAndPersonFamilyId(1L, 3L, 1L))
+                .thenReturn(Optional.of(primaryPhoto));
 
         service.delete(3L, 1L);
 
-        assertThat(secondaryPhoto.isPrimary()).isTrue();
         verify(personPhotoRepository).delete(primaryPhoto);
-        verify(personPhotoRepository).save(secondaryPhoto);
+        verify(personPhotoRepository).flush();
         verify(eventPublisher).publishEvent(new PhotoFilesDeletedEvent(List.of("persons/3/p1.jpg")));
     }
 

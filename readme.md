@@ -8,7 +8,7 @@ A Java 25 / Spring Boot 3.5 REST API modular monolith for managing multiple isol
 - **Persistence & Migrations:** Dual-mode database support:
   - **PostgreSQL 16** (recommended, via the `postgres` Spring profile and `compose.yaml`).
   - **H2 (in-memory, PostgreSQL compatibility mode)** as the default profile for quick local development (with `/h2-console` enabled).
-  - Schema versioning managed by **Liquibase** (`001-init.yaml` through `011-add-family-memberships.yaml`) with `hibernate.ddl-auto=validate` and `open-in-view=false`.
+  - Schema versioning managed by **Liquibase** (`001-init.yaml` through `012-enforce-single-photo-per-person.yaml`) with `hibernate.ddl-auto=validate` and `open-in-view=false`.
 - **Mapping & Error Handling:** MapStruct + Lombok for DTO mapping; centralized RFC 9457 `ProblemDetail` error responses (`GlobalExceptionHandler` and `ProblemDetailSecurityHandlers`).
 - **Testing:** JUnit 5 unit/slice tests and PostgreSQL Testcontainers integration tests (`FamilytreeIntegrationIT`).
 
@@ -129,15 +129,15 @@ Additional fields attach custom typed attributes to persons, with two scopes:
 
 ### 6. Person Photos (Optional)
 
-Each person can optionally have one or more photos attached, with an optional caption (up to 500 characters) and a primary photo flag.
+Each person can optionally have at most **one** photo attached (`uk_person_photo_person_id`), with an optional caption (up to 500 characters). Uploading a new photo automatically replaces any existing photo for that person.
 
 - **Storage Approach:** Image binaries are stored outside the database behind a pluggable `PhotoStorage` abstraction (defaulting to `LocalFilePhotoStorage` backed by `PHOTO_STORAGE_DIR` / a container volume, allowing straightforward migration to S3/MinIO later). The database stores only relative storage keys and metadata (`contentType`, `fileSize`, `originalFilename`, `caption`, `primary`, `createdAt`).
 - **Validation & Lifecycle:**
   - Supports JPEG, PNG, and WebP (validated by file signature/magic bytes) up to 1 MB and `4096x4096` (16 MP) by default.
   - Stores new files under relative keys (`families/{familyId}/persons/{personId}/{uuid}.{ext}`).
   - Strips EXIF, XMP, and embedded metadata on upload (`PhotoMetadataStripper`) before saving to storage.
-  - The first uploaded photo for a person is automatically marked primary; deleting the primary photo automatically promotes the next oldest remaining photo.
-  - Transactional file cleanup removes newly stored files if a DB transaction rolls back and deletes removed files only after transaction commit.
+  - Uploading a new photo for a person who already has one replaces the old photo record (always marked `primary = true`) and deletes the old file after transaction commit.
+  - Transactional file cleanup removes newly stored files if a DB transaction rolls back and deletes removed/replaced files only after transaction commit.
 - **Endpoints:**
   - `POST /persons/{personId}/photos` — upload a photo via `multipart/form-data` (`file`, optional `caption`, optional `primary`).
   - `GET /persons/{personId}/photos` — list photo metadata and download URLs for a person.

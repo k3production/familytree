@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
  */
 public interface PersonPhotoRepository extends JpaRepository<PersonPhoto, Long> {
 
+    Optional<PersonPhoto> findByPersonId(Long personId);
+
     List<PersonPhoto> findByPersonIdOrderByPrimaryDescCreatedAtAscIdAsc(Long personId);
 
     List<PersonPhoto> findByPersonIdInOrderByPersonIdAscPrimaryDescCreatedAtAscIdAsc(Collection<Long> personIds);

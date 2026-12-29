@@ -8,24 +8,28 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 
 /**
- * Metadata record for a photo belonging to a {@link Person}.
+ * Metadata record for the single photo belonging to a {@link Person}.
  * The binary image itself is stored outside the database via {@link PhotoStorage}.
  */
 @Entity
-@Table(name = "person_photo")
+@Table(
+        name = "person_photo",
+        uniqueConstraints =
+                @UniqueConstraint(name = "uk_person_photo_person_id", columnNames = "person_id"))
 public class PersonPhoto {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "person_id", nullable = false)
+    @OneToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "person_id", nullable = false, unique = true)
     private Person person;
 
     @Column(name = "storage_key", nullable = false, unique = true, length = 512)

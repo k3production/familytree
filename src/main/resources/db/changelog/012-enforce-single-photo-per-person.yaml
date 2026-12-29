@@ -1,0 +1,28 @@
+databaseChangeLog:
+  - changeSet:
+      id: 018-enforce-single-photo-per-person
+      author: familytree
+      changes:
+        - sql:
+            sql: >
+              DELETE FROM person_photo
+              WHERE id NOT IN (
+                  SELECT id FROM (
+                      SELECT id,
+                             ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY is_primary DESC, created_at DESC, id DESC) AS rn
+                      FROM person_photo
+                  ) ranked
+                  WHERE rn = 1
+              )
+        - sql:
+            sql: >
+              UPDATE person_photo
+              SET is_primary = TRUE
+              WHERE is_primary = FALSE
+        - dropIndex:
+            tableName: person_photo
+            indexName: idx_person_photo_person_id
+        - addUniqueConstraint:
+            tableName: person_photo
+            columnNames: person_id
+            constraintName: uk_person_photo_person_id
