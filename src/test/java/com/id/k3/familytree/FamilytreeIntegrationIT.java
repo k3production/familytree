@@ -615,7 +615,7 @@ class FamilytreeIntegrationIT {
         MvcResult multiLogin = mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"username": "fam_admin_a", "password": "password123"}
+                                {"username": "fam_admin_a", "password": "password123!"}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.activeFamilyId").doesNotExist())
@@ -697,7 +697,21 @@ class FamilytreeIntegrationIT {
                                 """.formatted(username, password)))
                 .andExpect(status().isOk())
                 .andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString()).get("accessToken").asText();
+        JsonNode responseBody = objectMapper.readTree(result.getResponse().getContentAsString());
+        String token = responseBody.get("accessToken").asText();
+        if (responseBody.path("mustChangePassword").asBoolean(false)) {
+            mockMvc.perform(post("/auth/change-password")
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "currentPassword": "%s",
+                                      "newPassword": "%s!"
+                                    }
+                                    """.formatted(password, password)))
+                    .andExpect(status().isNoContent());
+        }
+        return token;
     }
 
     private long createPerson(

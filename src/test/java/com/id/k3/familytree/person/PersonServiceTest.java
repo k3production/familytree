@@ -13,6 +13,12 @@ import static org.mockito.Mockito.when;
 import com.id.k3.familytree.additionalfield.AdditionalFieldDefinition;
 import com.id.k3.familytree.additionalfield.AdditionalFieldDefinitionRepository;
 import com.id.k3.familytree.additionalfield.AdditionalFieldType;
+import com.id.k3.familytree.approval.ApprovalPolicyService;
+import com.id.k3.familytree.approval.ChangeRequestStatus;
+import com.id.k3.familytree.approval.ChangeRequestSubmissionService;
+import com.id.k3.familytree.approval.ChangeRequestType;
+import com.id.k3.familytree.approval.MutationOutcome;
+import com.id.k3.familytree.approval.dto.ChangeRequestResponse;
 import com.id.k3.familytree.common.DomainValidationException;
 import com.id.k3.familytree.common.ResourceNotFoundException;
 import com.id.k3.familytree.family.Family;
@@ -84,6 +90,12 @@ class PersonServiceTest {
     @Mock
     private FamilyContextService familyContextService;
 
+    @Mock
+    private ApprovalPolicyService approvalPolicyService;
+
+    @Mock
+    private ChangeRequestSubmissionService changeRequestSubmissionService;
+
     private PersonService personService;
 
     @BeforeEach
@@ -92,6 +104,7 @@ class PersonServiceTest {
                 .setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                         "admin", "n/a", List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
         lenient().when(familyContextService.requireCurrentFamilyId()).thenReturn(1L);
+        lenient().when(approvalPolicyService.requiresApprovalForPersonMutation(any())).thenReturn(false);
         PersonMapper personMapper = Mappers.getMapper(PersonMapper.class);
         personService = new PersonService(
                 personRepository,
@@ -101,7 +114,9 @@ class PersonServiceTest {
                 personMapper,
                 new PiiMaskingService(parentChildRelationshipRepository, partnershipRelationshipRepository),
                 piiAuditLogger,
-                familyContextService);
+                familyContextService,
+                approvalPolicyService,
+                changeRequestSubmissionService);
     }
 
     @AfterEach
@@ -254,7 +269,9 @@ class PersonServiceTest {
         when(additionalFieldValueRepository.saveAll(anyCollection()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        PersonResponse response = personService.update(5L, request);
+        MutationOutcome<PersonResponse> outcome = personService.update(5L, request);
+        assertThat(outcome).isInstanceOf(MutationOutcome.Applied.class);
+        PersonResponse response = ((MutationOutcome.Applied<PersonResponse>) outcome).result();
 
         verify(additionalFieldValueRepository).deleteAllInBatch(List.of(existingHobby));
         assertThat(response.fullName()).isEqualTo("New Name");
@@ -269,10 +286,13 @@ class PersonServiceTest {
 
     @Test
     void deleteRemovesExistingSchedulesPhotoCleanupAndThrowsWhenMissing() {
-        when(personRepository.existsByIdAndFamilyId(7L, 1L)).thenReturn(true);
-        when(personRepository.existsByIdAndFamilyId(8L, 1L)).thenReturn(false);
+        Person p7 = new Person("Seven", "1980-01-01", "Bali", PersonSex.M, null, null);
+        ReflectionTestUtils.setField(p7, "id", 7L);
+        when(personRepository.findByIdAndFamilyId(7L, 1L)).thenReturn(Optional.of(p7));
+        when(personRepository.findByIdAndFamilyId(8L, 1L)).thenReturn(Optional.empty());
 
-        personService.delete(7L);
+        MutationOutcome<Void> outcome = personService.delete(7L);
+        assertThat(outcome).isInstanceOf(MutationOutcome.Applied.class);
         verify(personPhotoService).scheduleCleanupForPerson(7L);
         verify(personRepository).deleteById(7L);
 
@@ -280,6 +300,28 @@ class PersonServiceTest {
                 .isInstanceOf(ResourceNotFoundException.class);
         verify(personPhotoService, never()).scheduleCleanupForPerson(8L);
         verify(personRepository, never()).deleteById(8L);
+    }
+
+    @Test
+    void updateQueuesChangeRequestWhenApprovalIsRequired() {
+        Person existing = new Person("Old Name", "1980-01-01", "Old City", PersonSex.M, "Old", "Old St");
+        ReflectionTestUtils.setField(existing, "id", 55L);
+        UpdatePersonRequest request = new UpdatePersonRequest(
+                "New Name", "1980-01-01", null, "New City", PersonSex.M, "Old", "Old St", null, null);
+        ChangeRequestResponse pendingCr = new ChangeRequestResponse(
+                900L, 1L, ChangeRequestType.PERSON_UPDATE, ChangeRequestStatus.PENDING,
+                55L, null, 55L, null, null, 2L, "user1", null, null, null, java.time.Instant.now(), null);
+
+        when(personRepository.findByIdAndFamilyId(55L, 1L)).thenReturn(Optional.of(existing));
+        when(additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(55L)).thenReturn(List.of());
+        when(approvalPolicyService.requiresApprovalForPersonMutation(existing)).thenReturn(true);
+        when(changeRequestSubmissionService.submit(ChangeRequestType.PERSON_UPDATE, 55L, null, 55L, request))
+                .thenReturn(pendingCr);
+
+        MutationOutcome<PersonResponse> outcome = personService.update(55L, request);
+
+        assertThat(outcome).isEqualTo(MutationOutcome.pending(pendingCr));
+        verify(personRepository, never()).save(any());
     }
 
     @Test
@@ -432,7 +474,9 @@ class PersonServiceTest {
                 "Old St",
                 PiiVisibility.MASKED,
                 null);
-        PersonResponse updated = personService.update(20L, nonPiiOnly);
+        MutationOutcome<PersonResponse> outcome = personService.update(20L, nonPiiOnly);
+        assertThat(outcome).isInstanceOf(MutationOutcome.Applied.class);
+        PersonResponse updated = ((MutationOutcome.Applied<PersonResponse>) outcome).result();
         assertThat(updated.fullName()).isEqualTo("Updated Name");
         assertThat(updated.placeOfBirth()).isEqualTo("New City");
     }
@@ -456,7 +500,6 @@ class PersonServiceTest {
         PersonAdditionalFieldValue existingPhone = new PersonAdditionalFieldValue(existing, phoneDef, "555-0100");
 
         when(personRepository.findByIdAndFamilyId(25L, 1L)).thenReturn(Optional.of(existing));
-        when(personRepository.save(existing)).thenReturn(existing);
         when(additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(25L))
                 .thenReturn(List.of(existingPhone));
         when(additionalFieldDefinitionRepository.findByLowerNameInVisibleForFamily(anyCollection(), eq(1L)))

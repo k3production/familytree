@@ -8,6 +8,9 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.id.k3.familytree.approval.ApprovalPolicyService;
+import com.id.k3.familytree.approval.ChangeRequestSubmissionService;
+import com.id.k3.familytree.approval.MutationOutcome;
 import com.id.k3.familytree.common.ResourceNotFoundException;
 import com.id.k3.familytree.config.PhotoStorageProperties;
 import com.id.k3.familytree.person.Person;
@@ -59,11 +62,18 @@ class PersonPhotoServiceTest {
     @Mock
     private FamilyContextService familyContextService;
 
+    @Mock
+    private ApprovalPolicyService approvalPolicyService;
+
+    @Mock
+    private ChangeRequestSubmissionService changeRequestSubmissionService;
+
     private PersonPhotoService service;
 
     @BeforeEach
     void setUp() {
         lenient().when(familyContextService.requireCurrentFamilyId()).thenReturn(1L);
+        lenient().when(approvalPolicyService.requiresApprovalForPersonMutation(any())).thenReturn(false);
         PhotoStorageProperties properties =
                 new PhotoStorageProperties("./data/photos", 1024 * 1024, Set.of("image/jpeg", "image/png"));
         PhotoContentValidator validator = new PhotoContentValidator(properties);
@@ -77,7 +87,9 @@ class PersonPhotoServiceTest {
                 mapper,
                 eventPublisher,
                 piiAuditLogger,
-                familyContextService);
+                familyContextService,
+                approvalPolicyService,
+                changeRequestSubmissionService);
     }
 
     private static byte[] createValidJpeg() {
@@ -106,7 +118,9 @@ class PersonPhotoServiceTest {
             return entity;
         });
 
-        PersonPhotoResponse response = service.upload(10L, file, "  Family portrait  ", null);
+        MutationOutcome<PersonPhotoResponse> outcome = service.upload(10L, file, "  Family portrait  ", null);
+        assertThat(outcome).isInstanceOf(MutationOutcome.Applied.class);
+        PersonPhotoResponse response = ((MutationOutcome.Applied<PersonPhotoResponse>) outcome).result();
 
         assertThat(response.id()).isEqualTo(100L);
         assertThat(response.url()).isEqualTo("/persons/10/photos/100");
@@ -138,7 +152,9 @@ class PersonPhotoServiceTest {
             return entity;
         });
 
-        PersonPhotoResponse response = service.upload(10L, file, "New portrait", false);
+        MutationOutcome<PersonPhotoResponse> outcome = service.upload(10L, file, "New portrait", false);
+        assertThat(outcome).isInstanceOf(MutationOutcome.Applied.class);
+        PersonPhotoResponse response = ((MutationOutcome.Applied<PersonPhotoResponse>) outcome).result();
 
         assertThat(response.id()).isEqualTo(101L);
         assertThat(response.caption()).isEqualTo("New portrait");

@@ -1,5 +1,6 @@
 package com.id.k3.familytree.relationship;
 
+import com.id.k3.familytree.approval.MutationOutcome;
 import com.id.k3.familytree.person.dto.PersonResponse;
 import com.id.k3.familytree.relationship.dto.CreateParentChildRequest;
 import com.id.k3.familytree.relationship.dto.CreatePartnershipRequest;
@@ -36,23 +37,31 @@ public class RelationshipController {
 
     @PostMapping("/relationships/parent-child")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_WRITE')")
-    @Operation(summary = "Create a parent-child relationship")
-    public ResponseEntity<ParentChildResponse> createParentChild(
+    @Operation(summary = "Create a parent-child relationship (returns 202 Accepted if admin approval is required)")
+    public ResponseEntity<?> createParentChild(
             @Valid @RequestBody CreateParentChildRequest request) {
-        ParentChildResponse created = relationshipService.createParentChild(request);
-        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{id}")
-                .buildAndExpand(created.id())
-                .toUri();
-        return ResponseEntity.created(location).body(created);
+        return switch (relationshipService.createParentChild(request)) {
+            case MutationOutcome.Applied<ParentChildResponse> applied -> {
+                URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                        .path("/{id}")
+                        .buildAndExpand(applied.result().id())
+                        .toUri();
+                yield ResponseEntity.created(location).body(applied.result());
+            }
+            case MutationOutcome.PendingApproval<ParentChildResponse> pending ->
+                    pendingResponse(pending.changeRequest().id(), pending.changeRequest());
+        };
     }
 
     @DeleteMapping("/relationships/parent-child/{id}")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_WRITE')")
-    @Operation(summary = "Delete a parent-child relationship")
-    public ResponseEntity<Void> deleteParentChild(@PathVariable Long id) {
-        relationshipService.deleteParentChild(id);
-        return ResponseEntity.noContent().build();
+    @Operation(summary = "Delete a parent-child relationship (returns 202 Accepted if admin approval is required)")
+    public ResponseEntity<?> deleteParentChild(@PathVariable Long id) {
+        return switch (relationshipService.deleteParentChild(id)) {
+            case MutationOutcome.Applied<Void> ignored -> ResponseEntity.noContent().build();
+            case MutationOutcome.PendingApproval<Void> pending ->
+                    pendingResponse(pending.changeRequest().id(), pending.changeRequest());
+        };
     }
 
     @GetMapping("/persons/{personId}/parents")
@@ -78,33 +87,45 @@ public class RelationshipController {
 
     @PostMapping("/relationships/partnerships")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_WRITE')")
-    @Operation(summary = "Create a partnership relationship")
-    public ResponseEntity<PartnershipResponse> createPartnership(
+    @Operation(summary = "Create a partnership relationship (returns 202 Accepted if admin approval is required)")
+    public ResponseEntity<?> createPartnership(
             @Valid @RequestBody CreatePartnershipRequest request) {
-        PartnershipResponse created = relationshipService.createPartnership(request);
-        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{id}")
-                .buildAndExpand(created.id())
-                .toUri();
-        return ResponseEntity.created(location).body(created);
+        return switch (relationshipService.createPartnership(request)) {
+            case MutationOutcome.Applied<PartnershipResponse> applied -> {
+                URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                        .path("/{id}")
+                        .buildAndExpand(applied.result().id())
+                        .toUri();
+                yield ResponseEntity.created(location).body(applied.result());
+            }
+            case MutationOutcome.PendingApproval<PartnershipResponse> pending ->
+                    pendingResponse(pending.changeRequest().id(), pending.changeRequest());
+        };
     }
 
     @RequestMapping(
             path = "/relationships/partnerships/{id}",
             method = {RequestMethod.PUT, RequestMethod.PATCH})
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_WRITE')")
-    @Operation(summary = "Update a partnership's status or dates")
-    public ResponseEntity<PartnershipResponse> updatePartnership(
+    @Operation(summary = "Update a partnership's status or dates (returns 202 Accepted if admin approval is required)")
+    public ResponseEntity<?> updatePartnership(
             @PathVariable Long id, @Valid @RequestBody UpdatePartnershipRequest request) {
-        return ResponseEntity.ok(relationshipService.updatePartnership(id, request));
+        return switch (relationshipService.updatePartnership(id, request)) {
+            case MutationOutcome.Applied<PartnershipResponse> applied -> ResponseEntity.ok(applied.result());
+            case MutationOutcome.PendingApproval<PartnershipResponse> pending ->
+                    pendingResponse(pending.changeRequest().id(), pending.changeRequest());
+        };
     }
 
     @DeleteMapping("/relationships/partnerships/{id}")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_RELATIONSHIP_WRITE')")
-    @Operation(summary = "Delete a partnership relationship")
-    public ResponseEntity<Void> deletePartnership(@PathVariable Long id) {
-        relationshipService.deletePartnership(id);
-        return ResponseEntity.noContent().build();
+    @Operation(summary = "Delete a partnership relationship (returns 202 Accepted if admin approval is required)")
+    public ResponseEntity<?> deletePartnership(@PathVariable Long id) {
+        return switch (relationshipService.deletePartnership(id)) {
+            case MutationOutcome.Applied<Void> ignored -> ResponseEntity.noContent().build();
+            case MutationOutcome.PendingApproval<Void> pending ->
+                    pendingResponse(pending.changeRequest().id(), pending.changeRequest());
+        };
     }
 
     @GetMapping("/persons/{personId}/partnerships")
@@ -112,5 +133,13 @@ public class RelationshipController {
     @Operation(summary = "List a person's partnerships")
     public ResponseEntity<List<PartnershipResponse>> getPartnerships(@PathVariable Long personId) {
         return ResponseEntity.ok(relationshipService.getPartnerships(personId));
+    }
+
+    private ResponseEntity<?> pendingResponse(Long changeRequestId, Object body) {
+        URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path("/change-requests/{id}")
+                .buildAndExpand(changeRequestId)
+                .toUri();
+        return ResponseEntity.accepted().location(location).body(body);
     }
 }

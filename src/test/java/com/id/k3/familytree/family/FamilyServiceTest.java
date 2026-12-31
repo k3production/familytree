@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.id.k3.familytree.additionalfield.AdditionalFieldDefinitionRepository;
+import com.id.k3.familytree.approval.ChangeRequestRepository;
 import com.id.k3.familytree.common.DomainValidationException;
 import com.id.k3.familytree.common.ResourceConflictException;
 import com.id.k3.familytree.common.ResourceNotFoundException;
@@ -46,6 +47,9 @@ class FamilyServiceTest {
     private AdditionalFieldDefinitionRepository additionalFieldDefinitionRepository;
 
     @Mock
+    private ChangeRequestRepository changeRequestRepository;
+
+    @Mock
     private FamilyContextService familyContextService;
 
     private FamilyService familyService;
@@ -59,6 +63,7 @@ class FamilyServiceTest {
                 personRepository,
                 membershipRepository,
                 additionalFieldDefinitionRepository,
+                changeRequestRepository,
                 mapper,
                 familyContextService);
     }
@@ -122,6 +127,7 @@ class FamilyServiceTest {
         when(personRepository.existsByFamilyId(5L)).thenReturn(false);
         when(membershipRepository.existsByFamilyId(5L)).thenReturn(false);
         when(additionalFieldDefinitionRepository.existsByFamilyId(5L)).thenReturn(false);
+        when(changeRequestRepository.existsByFamilyId(5L)).thenReturn(false);
 
         familyService.delete(5L);
         verify(familyRepository).delete(family);

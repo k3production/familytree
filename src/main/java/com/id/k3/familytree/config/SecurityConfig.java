@@ -1,6 +1,8 @@
 package com.id.k3.familytree.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.id.k3.familytree.security.AppJwtAuthenticationConverter;
+import com.id.k3.familytree.security.PasswordChangeRequiredFilter;
 import com.id.k3.familytree.security.ProblemDetailSecurityHandlers;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
@@ -27,6 +29,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -35,7 +38,7 @@ import org.springframework.security.web.SecurityFilterChain;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties(JwtProperties.class)
+@EnableConfigurationProperties({JwtProperties.class, LoginProtectionProperties.class})
 public class SecurityConfig {
 
     @Bean
@@ -43,6 +46,7 @@ public class SecurityConfig {
             HttpSecurity http,
             AppJwtAuthenticationConverter jwtAuthenticationConverter,
             ProblemDetailSecurityHandlers securityHandlers,
+            ObjectMapper objectMapper,
             Environment environment)
             throws Exception {
         boolean allowH2Console = environment.acceptsProfiles(Profiles.of("default | local | dev"))
@@ -77,6 +81,9 @@ public class SecurityConfig {
                         .accessDeniedHandler(securityHandlers))
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(securityHandlers)
                         .accessDeniedHandler(securityHandlers))
+                .addFilterAfter(
+                        new PasswordChangeRequiredFilter(objectMapper),
+                        BearerTokenAuthenticationFilter.class)
                 .build();
     }
 

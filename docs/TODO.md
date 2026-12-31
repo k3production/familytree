@@ -14,6 +14,10 @@
   - Enable full-disk/volume encryption on the host storing `familytree_pgdata` and `familytree_photos`.
   - Configure scheduled, encrypted off-site backups (e.g., `restic` or `age`) covering `pg_dump` database snapshots and `/data/photos`.
 
-- [ ] **Add rate limiting on `POST /auth/login` via reverse proxy / edge**
+- [ ] **Add per-IP rate limiting on `POST /auth/login` (edge / reverse proxy and optional app-level)**
   - Enforce per-IP request rate limiting (e.g., Nginx `limit_req_zone`/`limit_req`, Caddy rate-limit module, or Cloudflare WAF rule) on `POST /auth/login` returning `429 Too Many Requests` to protect against brute-force and BCrypt DoS before traffic reaches the JVM.
+  - Optionally add an application-level per-IP sliding-window rate limiter on `POST /auth/login` (deferred for current scale; per-account DB lockout is already implemented).
   - If the application later needs the real client IP behind the proxy (e.g., for audit logs or app-level rate limiting), configure `server.forward-headers-strategy=native` (or `framework`) rather than reading `X-Forwarded-For` directly.
+
+- [ ] **Force password change on first login for the bootstrap `ADMIN` account**
+  - Currently `AdminBootstrapRunner` seeds the initial global `ADMIN` with `mustChangePassword = false` so local/automated startup works out of the box; consider setting `mustChangePassword = true` (or making it configurable via env var) for production deployments.

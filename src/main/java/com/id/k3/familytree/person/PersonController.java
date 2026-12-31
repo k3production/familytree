@@ -1,5 +1,6 @@
 package com.id.k3.familytree.person;
 
+import com.id.k3.familytree.approval.MutationOutcome;
 import com.id.k3.familytree.person.dto.CreatePersonRequest;
 import com.id.k3.familytree.person.dto.PersonResponse;
 import com.id.k3.familytree.person.dto.PersonSearchCriteria;
@@ -68,10 +69,19 @@ public class PersonController {
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_PERSON_WRITE')")
-    @Operation(summary = "Update a person")
-    public ResponseEntity<PersonResponse> update(
+    @Operation(summary = "Update a person (returns 202 Accepted if admin approval is required)")
+    public ResponseEntity<?> update(
             @PathVariable Long id, @Valid @RequestBody UpdatePersonRequest request) {
-        return ResponseEntity.ok(personService.update(id, request));
+        return switch (personService.update(id, request)) {
+            case MutationOutcome.Applied<PersonResponse> applied -> ResponseEntity.ok(applied.result());
+            case MutationOutcome.PendingApproval<PersonResponse> pending -> {
+                URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
+                        .path("/change-requests/{id}")
+                        .buildAndExpand(pending.changeRequest().id())
+                        .toUri();
+                yield ResponseEntity.accepted().location(location).body(pending.changeRequest());
+            }
+        };
     }
 
     @PatchMapping("/me/privacy")
@@ -84,9 +94,17 @@ public class PersonController {
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_PERSON_WRITE')")
-    @Operation(summary = "Delete a person")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        personService.delete(id);
-        return ResponseEntity.noContent().build();
+    @Operation(summary = "Delete a person (returns 202 Accepted if admin approval is required)")
+    public ResponseEntity<?> delete(@PathVariable Long id) {
+        return switch (personService.delete(id)) {
+            case MutationOutcome.Applied<Void> ignored -> ResponseEntity.noContent().build();
+            case MutationOutcome.PendingApproval<Void> pending -> {
+                URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
+                        .path("/change-requests/{id}")
+                        .buildAndExpand(pending.changeRequest().id())
+                        .toUri();
+                yield ResponseEntity.accepted().location(location).body(pending.changeRequest());
+            }
+        };
     }
 }

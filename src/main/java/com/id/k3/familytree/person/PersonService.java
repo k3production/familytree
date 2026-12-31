@@ -3,6 +3,10 @@ package com.id.k3.familytree.person;
 import com.id.k3.familytree.additionalfield.AdditionalFieldDefinition;
 import com.id.k3.familytree.additionalfield.AdditionalFieldDefinitionRepository;
 import com.id.k3.familytree.additionalfield.AdditionalFieldValue;
+import com.id.k3.familytree.approval.ApprovalPolicyService;
+import com.id.k3.familytree.approval.ChangeRequestSubmissionService;
+import com.id.k3.familytree.approval.ChangeRequestType;
+import com.id.k3.familytree.approval.MutationOutcome;
 import com.id.k3.familytree.common.DomainValidationException;
 import com.id.k3.familytree.common.ResourceNotFoundException;
 import com.id.k3.familytree.person.dto.CreatePersonRequest;
@@ -13,6 +17,7 @@ import com.id.k3.familytree.person.dto.UpdateOwnPrivacyRequest;
 import com.id.k3.familytree.person.dto.UpdatePersonRequest;
 import com.id.k3.familytree.photo.PersonPhotoService;
 import com.id.k3.familytree.photo.dto.PersonPhotoResponse;
+import com.id.k3.familytree.security.AppUserDetails;
 import com.id.k3.familytree.security.FamilyContextService;
 import com.id.k3.familytree.security.PiiAuditLogger;
 import com.id.k3.familytree.security.PiiMaskingService;
@@ -61,6 +66,8 @@ public class PersonService {
     private final PiiMaskingService piiMaskingService;
     private final PiiAuditLogger piiAuditLogger;
     private final FamilyContextService familyContextService;
+    private final ApprovalPolicyService approvalPolicyService;
+    private final ChangeRequestSubmissionService changeRequestSubmissionService;
 
     @Transactional
     public PersonResponse create(CreatePersonRequest request) {
@@ -68,6 +75,8 @@ public class PersonService {
         validateLifeDates(request.dateOfBirth(), request.dateOfDeath());
         Person person = personMapper.toEntity(request);
         person.setFamilyId(familyId);
+        person.setCreatedByUserId(
+                familyContextService.getCurrentUserDetails().map(AppUserDetails::getId).orElse(null));
         normalizePersonFields(person);
         Person saved = personRepository.save(person);
 
@@ -156,21 +165,48 @@ public class PersonService {
     }
 
     @Transactional
-    public PersonResponse update(Long id, UpdatePersonRequest request) {
+    public MutationOutcome<PersonResponse> update(Long id, UpdatePersonRequest request) {
         Long familyId = familyContextService.requireCurrentFamilyId();
         validateLifeDates(request.dateOfBirth(), request.dateOfDeath());
         Person person = findPersonOrThrow(id, familyId);
         enforcePiiWriteAuthorization(person, request);
+        List<PersonAdditionalFieldValue> existing =
+                additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(id);
+        validateAdditionalFieldWriteAuthorization(familyId, request.additionalFields(), existing);
+
+        if (approvalPolicyService.requiresApprovalForPersonMutation(person)) {
+            return MutationOutcome.pending(changeRequestSubmissionService.submit(
+                    ChangeRequestType.PERSON_UPDATE, id, null, id, request));
+        }
+
+        return MutationOutcome.applied(applyUpdateInternal(person, familyId, request, existing));
+    }
+
+    @Transactional
+    public PersonResponse applyUpdate(Long id, UpdatePersonRequest request) {
+        Long familyId = familyContextService.requireCurrentFamilyId();
+        validateLifeDates(request.dateOfBirth(), request.dateOfDeath());
+        Person person = findPersonOrThrow(id, familyId);
+        enforcePiiWriteAuthorization(person, request);
+        List<PersonAdditionalFieldValue> existing =
+                additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(id);
+        return applyUpdateInternal(person, familyId, request, existing);
+    }
+
+    private PersonResponse applyUpdateInternal(
+            Person person,
+            Long familyId,
+            UpdatePersonRequest request,
+            List<PersonAdditionalFieldValue> existing) {
         personMapper.updateEntity(request, person);
         normalizePersonFields(person);
         Person saved = personRepository.save(person);
 
-        List<PersonAdditionalFieldValue> existing =
-                additionalFieldValueRepository.findByPersonIdOrderByFieldDefinitionNameAsc(id);
         List<PersonAdditionalFieldValue> synced =
                 syncAdditionalFields(saved, familyId, request.additionalFields(), existing);
-        List<PersonPhotoResponse> photos =
-                piiMaskingService.canReadPhotos() ? personPhotoService.findPhotosByPersonId(id) : List.of();
+        List<PersonPhotoResponse> photos = piiMaskingService.canReadPhotos()
+                ? personPhotoService.findPhotosByPersonId(saved.getId())
+                : List.of();
 
         piiAuditLogger.logPersonAccess("UPDATE", saved.getId());
         log.info("Updated person personId={} familyId={}", saved.getId(), familyId);
@@ -198,11 +234,27 @@ public class PersonService {
     }
 
     @Transactional
-    public void delete(Long id) {
+    public MutationOutcome<Void> delete(Long id) {
+        Long familyId = familyContextService.requireCurrentFamilyId();
+        Person person = findPersonOrThrow(id, familyId);
+        if (approvalPolicyService.requiresApprovalForPersonMutation(person)) {
+            return MutationOutcome.pending(changeRequestSubmissionService.submit(
+                    ChangeRequestType.PERSON_DELETE, id, null, id, null));
+        }
+        applyDeleteInternal(id, familyId);
+        return MutationOutcome.appliedVoid();
+    }
+
+    @Transactional
+    public void applyDelete(Long id) {
         Long familyId = familyContextService.requireCurrentFamilyId();
         if (!personRepository.existsByIdAndFamilyId(id, familyId)) {
             throw new ResourceNotFoundException("Person not found with id: " + id);
         }
+        applyDeleteInternal(id, familyId);
+    }
+
+    private void applyDeleteInternal(Long id, Long familyId) {
         personPhotoService.scheduleCleanupForPerson(id);
         personRepository.deleteById(id);
         piiAuditLogger.logPersonAccess("DELETE", id);
@@ -317,6 +369,22 @@ public class PersonService {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private void validateAdditionalFieldWriteAuthorization(
+            Long familyId,
+            Map<String, String> requestedFields,
+            List<PersonAdditionalFieldValue> existingValues) {
+        Map<AdditionalFieldDefinition, String> resolved = resolveAdditionalFields(requestedFields, familyId);
+        Map<Long, PersonAdditionalFieldValue> existingByDefId = existingValues.stream()
+                .collect(Collectors.toMap(
+                        value -> value.getFieldDefinition().getId(), Function.identity()));
+        Map<Long, AdditionalFieldDefinition> targetDefsById = resolved.keySet().stream()
+                .collect(Collectors.toMap(AdditionalFieldDefinition::getId, Function.identity()));
+        List<PersonAdditionalFieldValue> toDelete = existingValues.stream()
+                .filter(existing -> !targetDefsById.containsKey(existing.getFieldDefinition().getId()))
+                .toList();
+        enforceSensitiveAdditionalFieldWriteAuthorization(toDelete, resolved, existingByDefId);
     }
 
     private List<PersonAdditionalFieldValue> syncAdditionalFields(

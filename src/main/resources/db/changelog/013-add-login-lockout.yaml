@@ -1,0 +1,25 @@
+databaseChangeLog:
+  - changeSet:
+      id: 019-add-login-lockout
+      author: familytree
+      changes:
+        - addColumn:
+            tableName: app_user
+            columns:
+              - column:
+                  name: failed_login_attempts
+                  type: INT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: locked
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: locked_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: true

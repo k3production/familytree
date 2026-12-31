@@ -4,6 +4,7 @@ import com.id.k3.familytree.common.ResourceNotFoundException;
 import com.id.k3.familytree.family.FamilyRepository;
 import com.id.k3.familytree.security.JwtTokenService.IssuedToken;
 import com.id.k3.familytree.security.dto.AuthTokenResponse;
+import com.id.k3.familytree.security.dto.ChangePasswordRequest;
 import com.id.k3.familytree.security.dto.LoginRequest;
 import com.id.k3.familytree.security.dto.SwitchFamilyRequest;
 import com.id.k3.familytree.security.dto.UserFamilyMembershipSummary;
@@ -24,6 +25,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthenticationManager authenticationManager;
+    private final LoginAttemptService loginAttemptService;
     private final JwtTokenService jwtTokenService;
     private final UserService userService;
     private final AppUserRepository userRepository;
@@ -53,8 +56,15 @@ public class AuthController {
     @SecurityRequirements
     public ResponseEntity<AuthTokenResponse> login(@Valid @RequestBody LoginRequest request) {
         String normalizedUsername = request.username().trim().toLowerCase(Locale.ROOT);
-        Authentication authentication = authenticationManager.authenticate(
-                UsernamePasswordAuthenticationToken.unauthenticated(normalizedUsername, request.password()));
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    UsernamePasswordAuthenticationToken.unauthenticated(normalizedUsername, request.password()));
+        } catch (BadCredentialsException ex) {
+            loginAttemptService.recordFailure(normalizedUsername);
+            throw ex;
+        }
+        loginAttemptService.recordSuccess(normalizedUsername);
 
         AppUserDetails principal = (AppUserDetails) authentication.getPrincipal();
         List<FamilyMembership> memberships = loadMemberships(principal);
@@ -87,6 +97,15 @@ public class AuthController {
     @Operation(summary = "Get the currently authenticated user's profile and family memberships")
     public ResponseEntity<UserResponse> currentUser(Authentication authentication) {
         return ResponseEntity.ok(userService.getByUsername(authentication.getName()));
+    }
+
+    @PostMapping("/change-password")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Change the currently authenticated user's own password")
+    public ResponseEntity<Void> changePassword(
+            @Valid @RequestBody ChangePasswordRequest request, Authentication authentication) {
+        userService.changeOwnPassword(authentication.getName(), request);
+        return ResponseEntity.noContent().build();
     }
 
     private List<FamilyMembership> loadMemberships(AppUserDetails principal) {
@@ -145,6 +164,7 @@ public class AuthController {
                 issued.expiresInSeconds(),
                 principal.getUsername(),
                 principal.isGlobalAdmin(),
+                principal.isMustChangePassword(),
                 principal.getRole(),
                 issued.activeFamilyId(),
                 principal.getPersonId(),

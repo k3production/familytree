@@ -87,6 +87,12 @@ public class UserController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/{id}/unlock")
+    @Operation(summary = "Unlock a user account and reset failed login attempts")
+    public ResponseEntity<UserResponse> unlock(@PathVariable Long id) {
+        return ResponseEntity.ok(userService.unlock(id));
+    }
+
     @DeleteMapping("/{id}")
     @Operation(summary = "Delete a user")
     public ResponseEntity<Void> delete(@PathVariable Long id) {

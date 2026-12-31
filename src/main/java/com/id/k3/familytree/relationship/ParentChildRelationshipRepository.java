@@ -14,6 +14,8 @@ public interface ParentChildRelationshipRepository extends JpaRepository<ParentC
 
     boolean existsByParentIdAndChildId(Long parentId, Long childId);
 
+    boolean existsByParentIdOrChildId(Long parentId, Long childId);
+
     Optional<ParentChildRelationship> findByIdAndParentFamilyId(Long id, Long familyId);
 
     @Query("""

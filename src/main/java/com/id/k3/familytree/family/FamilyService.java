@@ -1,6 +1,7 @@
 package com.id.k3.familytree.family;
 
 import com.id.k3.familytree.additionalfield.AdditionalFieldDefinitionRepository;
+import com.id.k3.familytree.approval.ChangeRequestRepository;
 import com.id.k3.familytree.common.DomainValidationException;
 import com.id.k3.familytree.common.ResourceConflictException;
 import com.id.k3.familytree.common.ResourceNotFoundException;
@@ -30,6 +31,7 @@ public class FamilyService {
     private final PersonRepository personRepository;
     private final FamilyMembershipRepository membershipRepository;
     private final AdditionalFieldDefinitionRepository additionalFieldDefinitionRepository;
+    private final ChangeRequestRepository changeRequestRepository;
     private final FamilyMapper familyMapper;
     private final FamilyContextService familyContextService;
 
@@ -82,9 +84,10 @@ public class FamilyService {
         Family family = findOrThrow(id);
         if (personRepository.existsByFamilyId(id)
                 || membershipRepository.existsByFamilyId(id)
-                || additionalFieldDefinitionRepository.existsByFamilyId(id)) {
+                || additionalFieldDefinitionRepository.existsByFamilyId(id)
+                || changeRequestRepository.existsByFamilyId(id)) {
             throw new DomainValidationException(
-                    "Cannot delete family with existing persons, users, or family-scoped additional fields");
+                    "Cannot delete family with existing persons, users, family-scoped additional fields, or change requests");
         }
         familyRepository.delete(family);
         log.info("Deleted family familyId={}", id);

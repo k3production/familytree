@@ -23,3 +23,9 @@ databaseChangeLog:
       file: db/changelog/011-add-family-memberships.yaml
   - include:
       file: db/changelog/012-enforce-single-photo-per-person.yaml
+  - include:
+      file: db/changelog/013-add-login-lockout.yaml
+  - include:
+      file: db/changelog/014-add-must-change-password.yaml
+  - include:
+      file: db/changelog/015-add-change-requests.yaml

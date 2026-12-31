@@ -58,6 +58,10 @@ class UserControllerTest {
                 false,
                 UserRole.USER,
                 true,
+                0,
+                false,
+                null,
+                true,
                 1L,
                 5L,
                 Map.of(ControllerModule.PERSON, AccessLevel.READ),
@@ -76,6 +80,10 @@ class UserControllerTest {
                         "editor@example.com",
                         false,
                         UserRole.USER,
+                        true,
+                        0,
+                        false,
+                        null,
                         true,
                         1L,
                         5L,
@@ -124,6 +132,37 @@ class UserControllerTest {
 
         mockMvc.perform(delete("/users/10")).andExpect(status().isNoContent());
         verify(userService).delete(10L);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void adminCanUnlockLockedUser() throws Exception {
+        when(userService.unlock(10L))
+                .thenReturn(new UserResponse(
+                        10L,
+                        "editor",
+                        "Family Editor",
+                        "editor@example.com",
+                        false,
+                        UserRole.USER,
+                        true,
+                        0,
+                        false,
+                        null,
+                        true,
+                        1L,
+                        5L,
+                        Map.of(ControllerModule.PERSON, AccessLevel.READ),
+                        List.of(),
+                        Instant.parse("2026-01-01T00:00:00Z"),
+                        Instant.parse("2026-01-02T00:00:00Z")));
+
+        mockMvc.perform(post("/users/10/unlock"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("editor"))
+                .andExpect(jsonPath("$.failedLoginAttempts").value(0))
+                .andExpect(jsonPath("$.locked").value(false));
+        verify(userService).unlock(10L);
     }
 
     @Test

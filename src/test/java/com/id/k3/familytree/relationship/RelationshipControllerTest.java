@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.id.k3.familytree.approval.MutationOutcome;
 import com.id.k3.familytree.common.DomainValidationException;
 import com.id.k3.familytree.config.SecurityConfig;
 import com.id.k3.familytree.person.PersonSex;
@@ -59,7 +60,8 @@ class RelationshipControllerTest {
     @Test
     void parentChildCrudEndpointsWork() throws Exception {
         when(relationshipService.createParentChild(any(CreateParentChildRequest.class)))
-                .thenReturn(new ParentChildResponse(10L, 1L, 2L));
+                .thenReturn(MutationOutcome.applied(new ParentChildResponse(10L, 1L, 2L)));
+        when(relationshipService.deleteParentChild(10L)).thenReturn(MutationOutcome.appliedVoid());
         when(relationshipService.getParents(2L)).thenReturn(List.of(new ParentChildResponse(10L, 1L, 2L)));
 
         mockMvc.perform(post("/relationships/parent-child")
@@ -90,9 +92,11 @@ class RelationshipControllerTest {
         PartnershipResponse updated = new PartnershipResponse(
                 20L, 1L, 2L, PartnershipStatus.EX_SPOUSE, LocalDate.of(2015, 6, 1), LocalDate.of(2023, 1, 1));
 
-        when(relationshipService.createPartnership(any(CreatePartnershipRequest.class))).thenReturn(created);
+        when(relationshipService.createPartnership(any(CreatePartnershipRequest.class)))
+                .thenReturn(MutationOutcome.applied(created));
         when(relationshipService.updatePartnership(eq(20L), any(UpdatePartnershipRequest.class)))
-                .thenReturn(updated);
+                .thenReturn(MutationOutcome.applied(updated));
+        when(relationshipService.deletePartnership(20L)).thenReturn(MutationOutcome.appliedVoid());
 
         mockMvc.perform(post("/relationships/partnerships")
                         .contentType(MediaType.APPLICATION_JSON)

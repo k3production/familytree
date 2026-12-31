@@ -15,6 +15,8 @@ public interface PartnershipRelationshipRepository extends JpaRepository<Partner
 
     boolean existsByPersonAIdAndPersonBId(Long personAId, Long personBId);
 
+    boolean existsByPersonAIdOrPersonBId(Long personAId, Long personBId);
+
     Optional<PartnershipRelationship> findByIdAndPersonAFamilyId(Long id, Long familyId);
 
     @Query("""

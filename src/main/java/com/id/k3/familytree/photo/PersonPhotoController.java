@@ -1,5 +1,6 @@
 package com.id.k3.familytree.photo;
 
+import com.id.k3.familytree.approval.MutationOutcome;
 import com.id.k3.familytree.photo.dto.PersonPhotoResponse;
 import com.id.k3.familytree.photo.dto.PhotoContent;
 import io.swagger.v3.oas.annotations.Operation;
@@ -39,18 +40,23 @@ public class PersonPhotoController {
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_PHOTO_WRITE')")
-    @Operation(summary = "Upload a photo for a person")
-    public ResponseEntity<PersonPhotoResponse> upload(
+    @Operation(summary = "Upload a photo for a person (returns 202 Accepted if admin approval is required)")
+    public ResponseEntity<?> upload(
             @PathVariable Long personId,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "caption", required = false) String caption,
             @RequestParam(value = "primary", required = false) Boolean primary) {
-        PersonPhotoResponse created = personPhotoService.upload(personId, file, caption, primary);
-        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{photoId}")
-                .buildAndExpand(created.id())
-                .toUri();
-        return ResponseEntity.created(location).body(created);
+        return switch (personPhotoService.upload(personId, file, caption, primary)) {
+            case MutationOutcome.Applied<PersonPhotoResponse> applied -> {
+                URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                        .path("/{photoId}")
+                        .buildAndExpand(applied.result().id())
+                        .toUri();
+                yield ResponseEntity.created(location).body(applied.result());
+            }
+            case MutationOutcome.PendingApproval<PersonPhotoResponse> pending ->
+                    pendingResponse(pending.changeRequest().id(), pending.changeRequest());
+        };
     }
 
     @GetMapping
@@ -75,17 +81,32 @@ public class PersonPhotoController {
 
     @PatchMapping("/{photoId}/primary")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_PHOTO_WRITE')")
-    @Operation(summary = "Set a photo as the person's primary photo")
-    public ResponseEntity<PersonPhotoResponse> setPrimary(
+    @Operation(summary = "Set a photo as the person's primary photo (returns 202 Accepted if admin approval is required)")
+    public ResponseEntity<?> setPrimary(
             @PathVariable Long personId, @PathVariable Long photoId) {
-        return ResponseEntity.ok(personPhotoService.setPrimary(personId, photoId));
+        return switch (personPhotoService.setPrimary(personId, photoId)) {
+            case MutationOutcome.Applied<PersonPhotoResponse> applied -> ResponseEntity.ok(applied.result());
+            case MutationOutcome.PendingApproval<PersonPhotoResponse> pending ->
+                    pendingResponse(pending.changeRequest().id(), pending.changeRequest());
+        };
     }
 
     @DeleteMapping("/{photoId}")
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('ACCESS_PHOTO_WRITE')")
-    @Operation(summary = "Delete a person's photo")
-    public ResponseEntity<Void> delete(@PathVariable Long personId, @PathVariable Long photoId) {
-        personPhotoService.delete(personId, photoId);
-        return ResponseEntity.noContent().build();
+    @Operation(summary = "Delete a person's photo (returns 202 Accepted if admin approval is required)")
+    public ResponseEntity<?> delete(@PathVariable Long personId, @PathVariable Long photoId) {
+        return switch (personPhotoService.delete(personId, photoId)) {
+            case MutationOutcome.Applied<Void> ignored -> ResponseEntity.noContent().build();
+            case MutationOutcome.PendingApproval<Void> pending ->
+                    pendingResponse(pending.changeRequest().id(), pending.changeRequest());
+        };
+    }
+
+    private ResponseEntity<?> pendingResponse(Long changeRequestId, Object body) {
+        URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path("/change-requests/{id}")
+                .buildAndExpand(changeRequestId)
+                .toUri();
+        return ResponseEntity.accepted().location(location).body(body);
     }
 }

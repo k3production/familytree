@@ -14,11 +14,13 @@ import com.id.k3.familytree.family.Family;
 import com.id.k3.familytree.family.FamilyRepository;
 import com.id.k3.familytree.person.PersonRepository;
 import com.id.k3.familytree.security.FamilyContextService;
+import com.id.k3.familytree.security.dto.ChangePasswordRequest;
 import com.id.k3.familytree.user.dto.CreateUserRequest;
 import com.id.k3.familytree.user.dto.UpdateControllerAccessRequest;
 import com.id.k3.familytree.user.dto.UpdatePasswordRequest;
 import com.id.k3.familytree.user.dto.UpdateUserRequest;
 import com.id.k3.familytree.user.dto.UserResponse;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -260,6 +262,69 @@ class UserServiceTest {
 
         when(userRepository.findById(99L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> userService.getById(99L)).isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void unlockAndPasswordResetClearLoginLockoutAndRespectFamilyAdminBoundaries() {
+        AppUser lockedUser = new AppUser("locked", "hash", "Locked User", null, false, true);
+        ReflectionTestUtils.setField(lockedUser, "id", 5L);
+        lockedUser.recordFailedLogin(1, Instant.now());
+        FamilyMembership membership = new FamilyMembership(lockedUser, family1, FamilyRole.USER, null, Map.of());
+
+        when(userRepository.findById(5L)).thenReturn(Optional.of(lockedUser));
+        when(userRepository.save(lockedUser)).thenReturn(lockedUser);
+        when(membershipRepository.findByUserIdOrderByFamilyIdAsc(5L)).thenReturn(List.of(membership));
+
+        UserResponse unlocked = userService.unlock(5L);
+
+        assertThat(unlocked.failedLoginAttempts()).isZero();
+        assertThat(unlocked.locked()).isFalse();
+        assertThat(unlocked.lockedAt()).isNull();
+
+        lockedUser.recordFailedLogin(1, Instant.now());
+        when(passwordEncoder.encode("newSecret123")).thenReturn("$2a$new");
+        userService.updatePassword(5L, new UpdatePasswordRequest("newSecret123"));
+        assertThat(lockedUser.getFailedLoginAttempts()).isZero();
+        assertThat(lockedUser.isLocked()).isFalse();
+        assertThat(lockedUser.getLockedAt()).isNull();
+        assertThat(lockedUser.isMustChangePassword()).isTrue();
+
+        // FAMILY_ADMIN cannot unlock a user shared across multiple families
+        when(familyContextService.isGlobalAdmin()).thenReturn(false);
+        when(familyContextService.requireCurrentFamilyId()).thenReturn(1L);
+        when(membershipRepository.findByUserIdAndFamilyId(5L, 1L)).thenReturn(Optional.of(membership));
+        when(membershipRepository.countByUserId(5L)).thenReturn(2L);
+
+        assertThatThrownBy(() -> userService.unlock(5L)).isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void changeOwnPasswordValidatesCurrentPasswordAndClearsMustChangeFlag() {
+        AppUser user = new AppUser("alice", "$2a$old", "Alice", null, false, true);
+        ReflectionTestUtils.setField(user, "id", 8L);
+        user.setMustChangePassword(true);
+        when(userRepository.findByUsernameIgnoreCase("alice")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrongPass", "$2a$old")).thenReturn(false);
+
+        assertThatThrownBy(() -> userService.changeOwnPassword(
+                        "alice", new ChangePasswordRequest("wrongPass", "newPassword123")))
+                .isInstanceOf(DomainValidationException.class)
+                .hasMessageContaining("Current password is incorrect");
+
+        when(passwordEncoder.matches("oldPass123", "$2a$old")).thenReturn(true);
+        assertThatThrownBy(() -> userService.changeOwnPassword(
+                        "alice", new ChangePasswordRequest("oldPass123", "oldPass123")))
+                .isInstanceOf(DomainValidationException.class)
+                .hasMessageContaining("different");
+
+        when(passwordEncoder.matches("newPassword123", "$2a$old")).thenReturn(false);
+        when(passwordEncoder.encode("newPassword123")).thenReturn("$2a$new");
+
+        userService.changeOwnPassword("alice", new ChangePasswordRequest("oldPass123", "newPassword123"));
+
+        assertThat(user.getPasswordHash()).isEqualTo("$2a$new");
+        assertThat(user.isMustChangePassword()).isFalse();
+        verify(userRepository).save(user);
     }
 
     @Test

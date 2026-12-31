@@ -26,6 +26,8 @@ public final class AppUserDetails implements UserDetails {
     private final boolean globalAdmin;
     private final UserRole role;
     private final boolean enabled;
+    private final boolean locked;
+    private final boolean mustChangePassword;
     private final Long activeFamilyId;
     private final Long personId;
     private final Set<GrantedAuthority> authorities;
@@ -37,6 +39,8 @@ public final class AppUserDetails implements UserDetails {
             boolean globalAdmin,
             UserRole role,
             boolean enabled,
+            boolean locked,
+            boolean mustChangePassword,
             Long activeFamilyId,
             Long personId,
             Set<GrantedAuthority> authorities) {
@@ -46,6 +50,8 @@ public final class AppUserDetails implements UserDetails {
         this.globalAdmin = globalAdmin;
         this.role = role;
         this.enabled = enabled;
+        this.locked = locked;
+        this.mustChangePassword = mustChangePassword;
         this.activeFamilyId = activeFamilyId;
         this.personId = personId;
         this.authorities = Set.copyOf(authorities);
@@ -65,6 +71,8 @@ public final class AppUserDetails implements UserDetails {
                 true,
                 UserRole.ADMIN,
                 user.isEnabled(),
+                user.isLocked(),
+                user.isMustChangePassword(),
                 activeFamilyId,
                 null,
                 granted);
@@ -95,6 +103,8 @@ public final class AppUserDetails implements UserDetails {
                 false,
                 familyRole.toUserRole(),
                 user.isEnabled(),
+                user.isLocked(),
+                user.isMustChangePassword(),
                 membership.getFamily().getId(),
                 membership.getPersonId(),
                 granted);
@@ -109,6 +119,8 @@ public final class AppUserDetails implements UserDetails {
                 false,
                 UserRole.USER,
                 user.isEnabled(),
+                user.isLocked(),
+                user.isMustChangePassword(),
                 null,
                 null,
                 granted);
@@ -122,6 +134,8 @@ public final class AppUserDetails implements UserDetails {
                 globalAdmin,
                 role,
                 enabled,
+                locked,
+                mustChangePassword,
                 newActiveFamilyId,
                 personId,
                 authorities);
@@ -147,6 +161,10 @@ public final class AppUserDetails implements UserDetails {
         return personId;
     }
 
+    public boolean isMustChangePassword() {
+        return mustChangePassword;
+    }
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         return authorities;
@@ -165,5 +183,10 @@ public final class AppUserDetails implements UserDetails {
     @Override
     public boolean isEnabled() {
         return enabled;
+    }
+
+    @Override
+    public boolean isAccountNonLocked() {
+        return !locked;
     }
 }

@@ -40,6 +40,18 @@ public class AppUser {
     @Column(name = "enabled", nullable = false)
     private boolean enabled;
 
+    @Column(name = "failed_login_attempts", nullable = false)
+    private int failedLoginAttempts;
+
+    @Column(name = "locked", nullable = false)
+    private boolean locked;
+
+    @Column(name = "locked_at")
+    private Instant lockedAt;
+
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -121,6 +133,48 @@ public class AppUser {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public int getFailedLoginAttempts() {
+        return failedLoginAttempts;
+    }
+
+    public boolean isLocked() {
+        return locked;
+    }
+
+    public Instant getLockedAt() {
+        return lockedAt;
+    }
+
+    public boolean isMustChangePassword() {
+        return mustChangePassword;
+    }
+
+    public void setMustChangePassword(boolean mustChangePassword) {
+        this.mustChangePassword = mustChangePassword;
+    }
+
+    public boolean recordFailedLogin(int maxFailedAttempts, Instant now) {
+        this.failedLoginAttempts++;
+        if (this.failedLoginAttempts >= maxFailedAttempts) {
+            this.locked = true;
+            if (this.lockedAt == null) {
+                this.lockedAt = now;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    public boolean resetLoginLockout() {
+        if (this.failedLoginAttempts == 0 && !this.locked && this.lockedAt == null) {
+            return false;
+        }
+        this.failedLoginAttempts = 0;
+        this.locked = false;
+        this.lockedAt = null;
+        return true;
     }
 
     public Instant getCreatedAt() {

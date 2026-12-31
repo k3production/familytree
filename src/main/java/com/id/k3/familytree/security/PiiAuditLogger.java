@@ -59,6 +59,19 @@ public class PiiAuditLogger {
                 ids);
     }
 
+    public void logChangeRequest(
+            String action, Long changeRequestId, String requestType, Long targetPersonId, Long secondaryPersonId) {
+        AUDIT_LOG.info(
+                "actor={} familyId={} action={} changeRequestId={} requestType={} targetPersonId={} secondaryPersonId={}",
+                resolveActor(),
+                resolveFamilyId(),
+                action,
+                changeRequestId,
+                requestType,
+                targetPersonId,
+                secondaryPersonId);
+    }
+
     private String resolveActor() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()) {

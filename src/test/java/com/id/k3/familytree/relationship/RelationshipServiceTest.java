@@ -8,6 +8,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.id.k3.familytree.approval.ApprovalPolicyService;
+import com.id.k3.familytree.approval.ChangeRequestSubmissionService;
+import com.id.k3.familytree.approval.MutationOutcome;
 import com.id.k3.familytree.common.DomainValidationException;
 import com.id.k3.familytree.common.ResourceConflictException;
 import com.id.k3.familytree.common.ResourceNotFoundException;
@@ -52,11 +55,20 @@ class RelationshipServiceTest {
     @Mock
     private FamilyContextService familyContextService;
 
+    @Mock
+    private ApprovalPolicyService approvalPolicyService;
+
+    @Mock
+    private ChangeRequestSubmissionService changeRequestSubmissionService;
+
     private RelationshipService relationshipService;
 
     @BeforeEach
     void setUp() {
         lenient().when(familyContextService.requireCurrentFamilyId()).thenReturn(1L);
+        lenient().when(approvalPolicyService.requiresApprovalForParentChildCreate(any(), any())).thenReturn(false);
+        lenient().when(approvalPolicyService.requiresApprovalForPartnershipCreate(any(), any())).thenReturn(false);
+        lenient().when(approvalPolicyService.requiresApprovalForRelationshipMutation(any(), any())).thenReturn(false);
         RelationshipMapper mapper = Mappers.getMapper(RelationshipMapper.class);
         relationshipService = new RelationshipService(
                 parentChildRepository,
@@ -64,7 +76,9 @@ class RelationshipServiceTest {
                 personRepository,
                 personService,
                 mapper,
-                familyContextService);
+                familyContextService,
+                approvalPolicyService,
+                changeRequestSubmissionService);
     }
 
     @Test
@@ -82,7 +96,10 @@ class RelationshipServiceTest {
             return saved;
         });
 
-        ParentChildResponse response = relationshipService.createParentChild(new CreateParentChildRequest(3L, 10L));
+        MutationOutcome<ParentChildResponse> outcome =
+                relationshipService.createParentChild(new CreateParentChildRequest(3L, 10L));
+        assertThat(outcome).isInstanceOf(MutationOutcome.Applied.class);
+        ParentChildResponse response = ((MutationOutcome.Applied<ParentChildResponse>) outcome).result();
 
         assertThat(response.id()).isEqualTo(50L);
         assertThat(response.parentId()).isEqualTo(3L);
@@ -129,8 +146,10 @@ class RelationshipServiceTest {
             return saved;
         });
 
-        PartnershipResponse response = relationshipService.createPartnership(new CreatePartnershipRequest(
-                2L, 1L, PartnershipStatus.SPOUSE, LocalDate.of(2010, 5, 1), null));
+        MutationOutcome<PartnershipResponse> outcome = relationshipService.createPartnership(
+                new CreatePartnershipRequest(2L, 1L, PartnershipStatus.SPOUSE, LocalDate.of(2010, 5, 1), null));
+        assertThat(outcome).isInstanceOf(MutationOutcome.Applied.class);
+        PartnershipResponse response = ((MutationOutcome.Applied<PartnershipResponse>) outcome).result();
 
         assertThat(response.id()).isEqualTo(77L);
         assertThat(response.personAId()).isEqualTo(1L);
@@ -155,10 +174,12 @@ class RelationshipServiceTest {
         when(partnershipRepository.findByIdAndPersonAFamilyId(88L, 1L)).thenReturn(Optional.of(existing));
         when(partnershipRepository.save(existing)).thenReturn(existing);
 
-        PartnershipResponse updated = relationshipService.updatePartnership(
+        MutationOutcome<PartnershipResponse> outcome = relationshipService.updatePartnership(
                 88L,
                 new UpdatePartnershipRequest(
                         PartnershipStatus.EX_SPOUSE, LocalDate.of(2010, 1, 1), LocalDate.of(2022, 6, 1)));
+        assertThat(outcome).isInstanceOf(MutationOutcome.Applied.class);
+        PartnershipResponse updated = ((MutationOutcome.Applied<PartnershipResponse>) outcome).result();
 
         assertThat(updated.status()).isEqualTo(PartnershipStatus.EX_SPOUSE);
         assertThat(updated.endDate()).isEqualTo(LocalDate.of(2022, 6, 1));

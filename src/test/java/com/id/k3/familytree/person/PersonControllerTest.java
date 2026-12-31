@@ -15,6 +15,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.id.k3.familytree.additionalfield.AdditionalFieldType;
+import com.id.k3.familytree.approval.ChangeRequestStatus;
+import com.id.k3.familytree.approval.ChangeRequestType;
+import com.id.k3.familytree.approval.MutationOutcome;
+import com.id.k3.familytree.approval.dto.ChangeRequestResponse;
 import com.id.k3.familytree.common.DomainValidationException;
 import com.id.k3.familytree.common.ResourceNotFoundException;
 import com.id.k3.familytree.config.SecurityConfig;
@@ -204,7 +208,8 @@ class PersonControllerTest {
                 PiiVisibility.MASKED,
                 List.of(),
                 List.of());
-        when(personService.update(eq(3L), any(UpdatePersonRequest.class))).thenReturn(updated);
+        when(personService.update(eq(3L), any(UpdatePersonRequest.class)))
+                .thenReturn(MutationOutcome.applied(updated));
 
         mockMvc.perform(put("/persons/3")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -223,7 +228,29 @@ class PersonControllerTest {
     }
 
     @Test
+    void updateReturns202AcceptedWhenApprovalRequired() throws Exception {
+        ChangeRequestResponse pending = new ChangeRequestResponse(
+                42L, 1L, ChangeRequestType.PERSON_UPDATE, ChangeRequestStatus.PENDING,
+                3L, null, 3L, null, null, 2L, "user1", null, null, null, java.time.Instant.now(), null);
+        when(personService.update(eq(3L), any(UpdatePersonRequest.class)))
+                .thenReturn(MutationOutcome.pending(pending));
+
+        mockMvc.perform(put("/persons/3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Made Diaz"
+                                }
+                                """))
+                .andExpect(status().isAccepted())
+                .andExpect(header().string("Location", "http://localhost/change-requests/42"))
+                .andExpect(jsonPath("$.id").value(42))
+                .andExpect(jsonPath("$.status").value("PENDING"));
+    }
+
+    @Test
     void deleteReturns204AndMapsMissingTo404() throws Exception {
+        when(personService.delete(5L)).thenReturn(MutationOutcome.appliedVoid());
         mockMvc.perform(delete("/persons/5")).andExpect(status().isNoContent());
         verify(personService).delete(5L);
 

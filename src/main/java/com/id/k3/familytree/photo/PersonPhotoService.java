@@ -1,5 +1,10 @@
 package com.id.k3.familytree.photo;
 
+import com.id.k3.familytree.approval.ApprovalPolicyService;
+import com.id.k3.familytree.approval.ChangeRequestSubmissionService;
+import com.id.k3.familytree.approval.ChangeRequestType;
+import com.id.k3.familytree.approval.MutationOutcome;
+import com.id.k3.familytree.approval.dto.StagedPhotoPayload;
 import com.id.k3.familytree.common.DomainValidationException;
 import com.id.k3.familytree.common.ResourceNotFoundException;
 import com.id.k3.familytree.person.Person;
@@ -45,9 +50,12 @@ public class PersonPhotoService {
     private final ApplicationEventPublisher eventPublisher;
     private final PiiAuditLogger piiAuditLogger;
     private final FamilyContextService familyContextService;
+    private final ApprovalPolicyService approvalPolicyService;
+    private final ChangeRequestSubmissionService changeRequestSubmissionService;
 
     @Transactional
-    public PersonPhotoResponse upload(Long personId, MultipartFile file, String caption, Boolean primary) {
+    public MutationOutcome<PersonPhotoResponse> upload(
+            Long personId, MultipartFile file, String caption, Boolean primary) {
         Long familyId = familyContextService.requireCurrentFamilyId();
         Person person = personRepository
                 .findByIdAndFamilyId(personId, familyId)
@@ -61,11 +69,61 @@ public class PersonPhotoService {
         byte[] rawContent = readBytes(file);
         ValidatedPhoto validated = photoContentValidator.validate(rawContent);
         byte[] sanitizedContent = photoMetadataStripper.stripMetadata(rawContent, validated.contentType());
+        String originalFilename = sanitizeOriginalFilename(file.getOriginalFilename());
 
-        String storageKey = "families/" + familyId + "/persons/" + personId + "/" + UUID.randomUUID() + validated.extension();
+        if (approvalPolicyService.requiresApprovalForPersonMutation(person)) {
+            String stagedKey =
+                    "families/" + familyId + "/change-requests/" + UUID.randomUUID() + validated.extension();
+            photoStorage.store(stagedKey, sanitizedContent);
+            eventPublisher.publishEvent(new PhotoFileStoredEvent(stagedKey));
+            StagedPhotoPayload payload = new StagedPhotoPayload(
+                    validated.contentType(),
+                    sanitizedContent.length,
+                    originalFilename,
+                    normalizedCaption,
+                    primary);
+            return MutationOutcome.pending(
+                    changeRequestSubmissionService.submitStagedPhotoUpload(personId, stagedKey, payload));
+        }
+
+        String storageKey =
+                "families/" + familyId + "/persons/" + personId + "/" + UUID.randomUUID() + validated.extension();
         photoStorage.store(storageKey, sanitizedContent);
         eventPublisher.publishEvent(new PhotoFileStoredEvent(storageKey));
 
+        return MutationOutcome.applied(savePhotoRecord(
+                person,
+                storageKey,
+                validated.contentType(),
+                sanitizedContent.length,
+                originalFilename,
+                normalizedCaption));
+    }
+
+    @Transactional
+    public PersonPhotoResponse applyStagedPhotoUpload(
+            Long personId, String stagedStorageKey, StagedPhotoPayload payload) {
+        Long familyId = familyContextService.requireCurrentFamilyId();
+        Person person = personRepository
+                .findByIdAndFamilyId(personId, familyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Person not found with id: " + personId));
+        return savePhotoRecord(
+                person,
+                stagedStorageKey,
+                payload.contentType(),
+                payload.fileSize(),
+                payload.originalFilename(),
+                payload.caption());
+    }
+
+    private PersonPhotoResponse savePhotoRecord(
+            Person person,
+            String storageKey,
+            String contentType,
+            long fileSize,
+            String originalFilename,
+            String caption) {
+        Long personId = person.getId();
         Optional<PersonPhoto> existingPhoto = personPhotoRepository.findByPersonId(personId);
         if (existingPhoto.isPresent()) {
             PersonPhoto previous = existingPhoto.get();
@@ -78,10 +136,10 @@ public class PersonPhotoService {
         PersonPhoto photo = new PersonPhoto(
                 person,
                 storageKey,
-                validated.contentType(),
-                sanitizedContent.length,
-                sanitizeOriginalFilename(file.getOriginalFilename()),
-                normalizedCaption,
+                contentType,
+                fileSize,
+                originalFilename,
+                caption,
                 true,
                 Instant.now());
         PersonPhoto saved = personPhotoRepository.save(photo);
@@ -147,8 +205,22 @@ public class PersonPhotoService {
     }
 
     @Transactional
-    public PersonPhotoResponse setPrimary(Long personId, Long photoId) {
+    public MutationOutcome<PersonPhotoResponse> setPrimary(Long personId, Long photoId) {
         PersonPhoto target = findPhotoOrThrow(personId, photoId);
+        if (approvalPolicyService.requiresApprovalForPersonMutation(target.getPerson())) {
+            return MutationOutcome.pending(changeRequestSubmissionService.submit(
+                    ChangeRequestType.PHOTO_SET_PRIMARY, personId, null, photoId, null));
+        }
+        return MutationOutcome.applied(applySetPrimaryInternal(target, personId, photoId));
+    }
+
+    @Transactional
+    public PersonPhotoResponse applySetPrimary(Long personId, Long photoId) {
+        PersonPhoto target = findPhotoOrThrow(personId, photoId);
+        return applySetPrimaryInternal(target, personId, photoId);
+    }
+
+    private PersonPhotoResponse applySetPrimaryInternal(PersonPhoto target, Long personId, Long photoId) {
         if (!target.isPrimary()) {
             target.setPrimary(true);
             target = personPhotoRepository.save(target);
@@ -159,8 +231,23 @@ public class PersonPhotoService {
     }
 
     @Transactional
-    public void delete(Long personId, Long photoId) {
+    public MutationOutcome<Void> delete(Long personId, Long photoId) {
         PersonPhoto photo = findPhotoOrThrow(personId, photoId);
+        if (approvalPolicyService.requiresApprovalForPersonMutation(photo.getPerson())) {
+            return MutationOutcome.pending(changeRequestSubmissionService.submit(
+                    ChangeRequestType.PHOTO_DELETE, personId, null, photoId, null));
+        }
+        applyDeleteInternal(photo, personId, photoId);
+        return MutationOutcome.appliedVoid();
+    }
+
+    @Transactional
+    public void applyDelete(Long personId, Long photoId) {
+        PersonPhoto photo = findPhotoOrThrow(personId, photoId);
+        applyDeleteInternal(photo, personId, photoId);
+    }
+
+    private void applyDeleteInternal(PersonPhoto photo, Long personId, Long photoId) {
         String storageKey = photo.getStorageKey();
 
         personPhotoRepository.delete(photo);

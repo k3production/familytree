@@ -1,6 +1,8 @@
 package com.id.k3.familytree.security;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +13,7 @@ import com.id.k3.familytree.config.SecurityConfig;
 import com.id.k3.familytree.family.Family;
 import com.id.k3.familytree.family.FamilyRepository;
 import com.id.k3.familytree.security.JwtTokenService.IssuedToken;
+import com.id.k3.familytree.security.dto.ChangePasswordRequest;
 import com.id.k3.familytree.security.dto.UserFamilyMembershipSummary;
 import com.id.k3.familytree.user.AccessLevel;
 import com.id.k3.familytree.user.AppUser;
@@ -32,6 +35,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -47,6 +51,9 @@ class AuthControllerTest {
 
     @MockitoBean
     private AuthenticationManager authenticationManager;
+
+    @MockitoBean
+    private LoginAttemptService loginAttemptService;
 
     @MockitoBean
     private JwtTokenService jwtTokenService;
@@ -102,10 +109,11 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.activeFamilyId").value(3))
                 .andExpect(jsonPath("$.personId").value(7))
                 .andExpect(jsonPath("$.memberships[0].familyId").value(3));
+        verify(loginAttemptService).recordSuccess("alice");
     }
 
     @Test
-    void loginReturns401ProblemDetailForInvalidCredentials() throws Exception {
+    void loginReturns401ProblemDetailForInvalidCredentialsAndRecordsFailure() throws Exception {
         when(authenticationManager.authenticate(any())).thenThrow(new BadCredentialsException("Bad credentials"));
 
         mockMvc.perform(post("/auth/login")
@@ -118,6 +126,25 @@ class AuthControllerTest {
                                 """))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.title").value("Unauthorized"));
+        verify(loginAttemptService).recordFailure("alice");
+    }
+
+    @Test
+    void loginReturns423ProblemDetailForLockedAccountWithoutIncrementingFailure() throws Exception {
+        when(authenticationManager.authenticate(any())).thenThrow(new LockedException("User account is locked"));
+
+        mockMvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "alice",
+                                  "password": "password123"
+                                }
+                                """))
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.title").value("Account Locked"));
+        verify(loginAttemptService, never()).recordFailure(any());
+        verify(loginAttemptService, never()).recordSuccess(any());
     }
 
     @Test
@@ -132,6 +159,10 @@ class AuthControllerTest {
                         false,
                         UserRole.USER,
                         true,
+                        0,
+                        false,
+                        null,
+                        false,
                         3L,
                         7L,
                         Map.of(ControllerModule.PERSON, AccessLevel.READ),
@@ -152,5 +183,22 @@ class AuthControllerTest {
         mockMvc.perform(get("/auth/me"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.title").value("Unauthorized"));
+    }
+
+    @Test
+    @WithMockUser(username = "alice", roles = "USER")
+    void authenticatedUserCanChangeOwnPassword() throws Exception {
+        mockMvc.perform(post("/auth/change-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword": "oldPassword123",
+                                  "newPassword": "newPassword456"
+                                }
+                                """))
+                .andExpect(status().isNoContent());
+
+        verify(userService)
+                .changeOwnPassword("alice", new ChangePasswordRequest("oldPassword123", "newPassword456"));
     }
 }

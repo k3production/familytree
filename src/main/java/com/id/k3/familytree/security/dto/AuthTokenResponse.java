@@ -9,6 +9,7 @@ public record AuthTokenResponse(
         long expiresIn,
         String username,
         boolean globalAdmin,
+        boolean mustChangePassword,
         UserRole role,
         Long activeFamilyId,
         Long personId,

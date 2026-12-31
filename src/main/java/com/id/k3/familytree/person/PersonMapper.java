@@ -21,11 +21,13 @@ import org.mapstruct.NullValuePropertyMappingStrategy;
 public interface PersonMapper {
 
     @Mapping(target = "familyId", ignore = true)
+    @Mapping(target = "createdByUserId", ignore = true)
     @Mapping(target = "piiVisibility", defaultValue = "MASKED")
     Person toEntity(CreatePersonRequest request);
 
     @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.SET_TO_NULL)
     @Mapping(target = "familyId", ignore = true)
+    @Mapping(target = "createdByUserId", ignore = true)
     @Mapping(target = "piiVisibility", nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     void updateEntity(UpdatePersonRequest request, @MappingTarget Person person);
 

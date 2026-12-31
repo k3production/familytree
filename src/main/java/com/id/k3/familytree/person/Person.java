@@ -49,6 +49,9 @@ public class Person {
     @Column(name = "pii_visibility", nullable = false, length = 30)
     private PiiVisibility piiVisibility = PiiVisibility.MASKED;
 
+    @Column(name = "created_by_user_id")
+    private Long createdByUserId;
+
     protected Person() {}
 
     public Person(
@@ -179,5 +182,13 @@ public class Person {
 
     public void setPiiVisibility(PiiVisibility piiVisibility) {
         this.piiVisibility = piiVisibility == null ? PiiVisibility.MASKED : piiVisibility;
+    }
+
+    public Long getCreatedByUserId() {
+        return createdByUserId;
+    }
+
+    public void setCreatedByUserId(Long createdByUserId) {
+        this.createdByUserId = createdByUserId;
     }
 }

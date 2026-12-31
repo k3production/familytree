@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.id.k3.familytree.approval.MutationOutcome;
 import com.id.k3.familytree.common.ResourceNotFoundException;
 import com.id.k3.familytree.config.SecurityConfig;
 import com.id.k3.familytree.photo.dto.PersonPhotoResponse;
@@ -57,7 +58,8 @@ class PersonPhotoControllerTest {
                 "Portrait",
                 true,
                 Instant.parse("2026-01-01T00:00:00Z"));
-        when(personPhotoService.upload(eq(1L), any(), eq("Portrait"), eq(true))).thenReturn(response);
+        when(personPhotoService.upload(eq(1L), any(), eq("Portrait"), eq(true)))
+                .thenReturn(MutationOutcome.applied(response));
 
         MockMultipartFile file =
                 new MockMultipartFile("file", "portrait.jpg", MediaType.IMAGE_JPEG_VALUE, new byte[] {1, 2, 3, 4});
@@ -103,7 +105,8 @@ class PersonPhotoControllerTest {
     void setPrimaryAndDeleteDelegateToService() throws Exception {
         PersonPhotoResponse updated = new PersonPhotoResponse(
                 6L, "/persons/1/photos/6", "image/jpeg", 10L, null, true, Instant.parse("2026-01-01T00:00:00Z"));
-        when(personPhotoService.setPrimary(1L, 6L)).thenReturn(updated);
+        when(personPhotoService.setPrimary(1L, 6L)).thenReturn(MutationOutcome.applied(updated));
+        when(personPhotoService.delete(1L, 6L)).thenReturn(MutationOutcome.appliedVoid());
 
         mockMvc.perform(patch("/persons/1/photos/6/primary"))
                 .andExpect(status().isOk())

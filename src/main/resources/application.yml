@@ -70,3 +70,5 @@ familytree:
       password: ${BOOTSTRAP_ADMIN_PASSWORD:admin123}
       full-name: ${BOOTSTRAP_ADMIN_FULL_NAME:System Administrator}
       email: ${BOOTSTRAP_ADMIN_EMAIL:admin@familytree.local}
+    login-protection:
+      max-failed-attempts: ${LOGIN_MAX_FAILED_ATTEMPTS:5}

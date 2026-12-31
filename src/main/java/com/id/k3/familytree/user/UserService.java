@@ -7,6 +7,7 @@ import com.id.k3.familytree.family.Family;
 import com.id.k3.familytree.family.FamilyRepository;
 import com.id.k3.familytree.person.PersonRepository;
 import com.id.k3.familytree.security.FamilyContextService;
+import com.id.k3.familytree.security.dto.ChangePasswordRequest;
 import com.id.k3.familytree.user.dto.CreateUserRequest;
 import com.id.k3.familytree.user.dto.UpdateControllerAccessRequest;
 import com.id.k3.familytree.user.dto.UpdatePasswordRequest;
@@ -75,13 +76,15 @@ public class UserService {
         }
 
         boolean enabled = request.enabled() == null || request.enabled();
-        AppUser savedUser = userRepository.save(new AppUser(
+        AppUser newUser = new AppUser(
                 normalizedUsername,
                 passwordEncoder.encode(request.password()),
                 request.fullName().trim(),
                 normalizedEmail,
                 isGlobalAdmin,
-                enabled));
+                enabled);
+        newUser.setMustChangePassword(true);
+        AppUser savedUser = userRepository.save(newUser);
 
         List<FamilyMembership> memberships = List.of();
         if (targetFamily != null) {
@@ -271,8 +274,39 @@ public class UserService {
         AppUser user = findAccessibleUserOrThrow(id);
         ensureCanModifyAccount(user);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
+        user.resetLoginLockout();
+        user.setMustChangePassword(true);
         userRepository.save(user);
         log.info("Updated password userId={}", id);
+    }
+
+    @Transactional
+    public void changeOwnPassword(String username, ChangePasswordRequest request) {
+        String normalized = normalizeRequired(username);
+        AppUser user = userRepository
+                .findByUsernameIgnoreCase(normalized)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with username: " + normalized));
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new DomainValidationException("Current password is incorrect");
+        }
+        if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
+            throw new DomainValidationException("New password must be different from the current password");
+        }
+        user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        user.setMustChangePassword(false);
+        userRepository.save(user);
+        log.info("Changed own password userId={}", user.getId());
+    }
+
+    @Transactional
+    public UserResponse unlock(Long id) {
+        AppUser user = findAccessibleUserOrThrow(id);
+        ensureCanModifyAccount(user);
+        user.resetLoginLockout();
+        AppUser saved = userRepository.save(user);
+        log.info("Unlocked user login userId={}", id);
+        Long contextFamilyId = resolveVisibleContextFamilyId();
+        return userMapper.toResponse(saved, loadVisibleMemberships(id, contextFamilyId), contextFamilyId);
     }
 
     @Transactional

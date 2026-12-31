@@ -8,7 +8,7 @@ A Java 25 / Spring Boot 3.5 REST API modular monolith for managing multiple isol
 - **Persistence & Migrations:** Dual-mode database support:
   - **PostgreSQL 16** (recommended, via the `postgres` Spring profile and `compose.yaml`).
   - **H2 (in-memory, PostgreSQL compatibility mode)** as the default profile for quick local development (with `/h2-console` enabled).
-  - Schema versioning managed by **Liquibase** (`001-init.yaml` through `012-enforce-single-photo-per-person.yaml`) with `hibernate.ddl-auto=validate` and `open-in-view=false`.
+  - Schema versioning managed by **Liquibase** (`001-init.yaml` through `015-add-change-requests.yaml`) with `hibernate.ddl-auto=validate` and `open-in-view=false`.
 - **Mapping & Error Handling:** MapStruct + Lombok for DTO mapping; centralized RFC 9457 `ProblemDetail` error responses (`GlobalExceptionHandler` and `ProblemDetailSecurityHandlers`).
 - **Testing:** JUnit 5 unit/slice tests and PostgreSQL Testcontainers integration tests (`FamilytreeIntegrationIT`).
 
@@ -21,6 +21,7 @@ A Java 25 / Spring Boot 3.5 REST API modular monolith for managing multiple isol
 | `additionalfield` | `GLOBAL` and `FAMILY`-scoped additional field definitions (`NUMBER`, `STRING`, `DATE`, `sensitive`) and typed parsing (`AdditionalFieldValue`). |
 | `photo`           | Optional family-scoped person photo uploads, magic-byte validation, metadata stripping, pluggable `PhotoStorage`, and transactional cleanup. |
 | `relationship`    | Family-scoped parent-child links, partnerships (`SPOUSE`, `EX_SPOUSE`), sibling queries, cycle prevention, and bounded tree traversal.    |
+| `approval`        | Admin approval workflow (`/change-requests`) for non-admin mutations outside self/direct descendants, including staged photo uploads.      |
 | `importer`        | Legacy FamTree DOS (`*.nam`, `*.gen`, `*.dat`) importer targeting the active family.                                                      |
 | `security`        | Stateless HS256 JWT authentication (`/auth/login`, `/auth/switch-family`, `/auth/me`), `FamilyContextService`, PII masking, and audit logging. |
 | `user`            | Global `ADMIN` and `FAMILY_ADMIN` user accounts, multi-family memberships (`/families/{familyId}/memberships`), per-module permissions, and initial admin bootstrap seeding. |
@@ -32,6 +33,8 @@ A Java 25 / Spring Boot 3.5 REST API modular monolith for managing multiple isol
 ## Core Functions & API Overview
 
 ### 1. Authentication & Authorization
+
+> See [docs/AUTH.md](docs/AUTH.md) (JWT, family switching, login lockout), [docs/USERS_AND_ROLES.md](docs/USERS_AND_ROLES.md) (users, memberships, roles, permission matrix), and [docs/PII_PRIVACY.md](docs/PII_PRIVACY.md) (PII masking, lineage unmasking, audit logging).
 
 All endpoints except `POST /auth/login` (plus Swagger/OpenAPI endpoints `/swagger-ui/**`, `/v3/api-docs/**` when `SWAGGER_ENABLED=true`, and `/h2-console/**` only when running in `default`, `local`, or `dev` profile with `spring.h2.console.enabled=true`) require a valid JWT Bearer token (`Authorization: Bearer <token>`).
 
@@ -60,6 +63,7 @@ All endpoints except `POST /auth/login` (plus Swagger/OpenAPI endpoints `/swagge
   - `POST /auth/login` — authenticate with username/password (and optional `familyId`) and receive a JWT Bearer token, `globalAdmin`, active `role`, `activeFamilyId`, linked `personId`, authorities, and `memberships`. Single-family users auto-select their family; multi-family users receive `activeFamilyId: null` (unless `familyId` was passed) and select a family via `/auth/switch-family`.
   - `POST /auth/switch-family` (any authenticated user) — switch active family (`{"familyId": <id>}` or `{"familyId": null}`) and receive a new JWT carrying `activeFamilyId` and the authorities for that family. Global `ADMIN` can switch to any family; non-admin users can switch to any family they are a member of.
   - `GET /auth/me` — retrieve the authenticated user's profile, active family context, and full `memberships` list.
+  - `POST /auth/change-password` — self-service password change (required on first login after admin creation or admin password reset).
 
 ### 2. Family Management & Memberships (`ADMIN` & `FAMILY_ADMIN`)
 
@@ -84,7 +88,8 @@ All endpoints except `POST /auth/login` (plus Swagger/OpenAPI endpoints `/swagge
 - `GET /users/{id}` — get user details (including `memberships`).
 - `PUT /users/{id}` — update user profile, role, active status, linked `personId`, and module access.
 - `PATCH /users/{id}/controller-access` — update per-module `READ`/`READ_WRITE` permissions for single-family/active-family `USER` accounts (`ADMIN` and `FAMILY_ADMIN` always have full module access).
-- `PATCH /users/{id}/password` — reset/update a user's password (stored with BCrypt).
+- `PATCH /users/{id}/password` — reset/update a user's password (stored with BCrypt) and clear any login lockout.
+- `POST /users/{id}/unlock` — unlock a locked user account and reset its failed login attempt counter.
 - `DELETE /users/{id}` — delete a user account.
 - **Multi-Family Account Protection:** A `FAMILY_ADMIN` cannot modify, reset the password of, or delete a shared `AppUser` account that also belongs to another family — they remove that user from their family via `DELETE /families/{familyId}/memberships/{membershipId}`.
 - Deleting a linked `Person` automatically unlinks the associated membership (`person_id` set to `NULL`).
@@ -176,9 +181,22 @@ Models persons as graph nodes connected by directed parent-child edges and undir
 
 ---
 
+## Documentation
+
+All project and module documentation is stored in `docs/`:
+
+- [docs/SETUP.md](docs/SETUP.md) — Local setup with Podman Compose, local Maven + PostgreSQL, or in-memory H2.
+- [docs/ERD.md](docs/ERD.md) — Entity-Relationship Diagram, table/constraint reference, and Liquibase migration history.
+- [docs/AUTH.md](docs/AUTH.md) — JWT authentication, family context switching, permanent failed-login lockout, and auth configuration.
+- [docs/USERS_AND_ROLES.md](docs/USERS_AND_ROLES.md) — User accounts, multi-family memberships, roles, module authorities, and endpoint permission matrix.
+- [docs/PII_PRIVACY.md](docs/PII_PRIVACY.md) — Field-level PII masking, lineage-based unmasking, self-service privacy, and `AUDIT.PII` logging.
+- [docs/APPROVALS.md](docs/APPROVALS.md) — Admin approval workflow (`/change-requests`) for non-admin edits, relationship links, deletions, and photos.
+- [docs/engineering-standards.md](docs/engineering-standards.md) — Java & Spring Boot coding conventions.
+- [docs/TODO.md](docs/TODO.md) — Pre-deployment security and infrastructure checklist.
+
 ## Running Locally
 
-See [SETUP.md](SETUP.md) for full instructions covering:
+See [docs/SETUP.md](docs/SETUP.md) for full instructions covering:
 
 1. **Podman Compose (Recommended):** Runs PostgreSQL 16 and the containerized Spring Boot app with persistent volumes for database data and photos.
 2. **PostgreSQL in Podman + Local Maven:** Runs PostgreSQL in a container and the app locally with `SPRING_PROFILES_ACTIVE=postgres`.
@@ -189,4 +207,4 @@ Key environment variables (see `.env.example` and `src/main/resources/applicatio
 - Database: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`
 - Photo storage: `PHOTO_STORAGE_DIR` (default `./data/photos`, `/data/photos` in Compose), `PHOTO_MAX_WIDTH`, `PHOTO_MAX_HEIGHT`, `PHOTO_MAX_PIXELS`
 - API & Docs: `SWAGGER_ENABLED` (default `true`), `MAX_PAGE_SIZE` (default `500`)
-- Security: `JWT_SECRET`, `JWT_ISSUER`, `JWT_EXPIRATION`, `BOOTSTRAP_ADMIN_ENABLED`, `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`, `BOOTSTRAP_ADMIN_FULL_NAME`, `BOOTSTRAP_ADMIN_EMAIL`
+- Security: `JWT_SECRET`, `JWT_ISSUER`, `JWT_EXPIRATION`, `BOOTSTRAP_ADMIN_ENABLED`, `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`, `BOOTSTRAP_ADMIN_FULL_NAME`, `BOOTSTRAP_ADMIN_EMAIL`, `LOGIN_MAX_FAILED_ATTEMPTS`

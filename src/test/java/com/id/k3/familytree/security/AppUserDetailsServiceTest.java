@@ -12,6 +12,7 @@ import com.id.k3.familytree.user.ControllerModule;
 import com.id.k3.familytree.user.FamilyMembership;
 import com.id.k3.familytree.user.FamilyMembershipRepository;
 import com.id.k3.familytree.user.FamilyRole;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -135,5 +136,22 @@ class AppUserDetailsServiceTest {
 
         assertThatThrownBy(() -> userDetailsService.loadUserByUsername("missing"))
                 .isInstanceOf(UsernameNotFoundException.class);
+    }
+
+    @Test
+    void lockedUserStaysLockedUntilReset() {
+        AppUser lockedUser = new AppUser("locked", "hash", "Locked", null, false, true);
+        ReflectionTestUtils.setField(lockedUser, "id", 4L);
+        lockedUser.recordFailedLogin(1, Instant.now());
+
+        when(userRepository.findByUsernameIgnoreCase("locked")).thenReturn(Optional.of(lockedUser));
+        when(membershipRepository.findByUserIdOrderByFamilyIdAsc(4L)).thenReturn(List.of());
+
+        AppUserDetails lockedDetails = userDetailsService.loadUserByUsername("locked");
+        assertThat(lockedDetails.isAccountNonLocked()).isFalse();
+
+        lockedUser.resetLoginLockout();
+        AppUserDetails unlockedDetails = userDetailsService.loadUserByUsername("locked");
+        assertThat(unlockedDetails.isAccountNonLocked()).isTrue();
     }
 }
