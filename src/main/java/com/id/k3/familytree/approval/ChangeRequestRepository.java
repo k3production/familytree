@@ -1,9 +1,11 @@
 package com.id.k3.familytree.approval;
 
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -13,6 +15,13 @@ import org.springframework.data.repository.query.Param;
 public interface ChangeRequestRepository extends JpaRepository<ChangeRequest, Long> {
 
     boolean existsByFamilyId(Long familyId);
+
+    @Query("select cr.stagedPhotoStorageKey from ChangeRequest cr where cr.familyId = :familyId and cr.stagedPhotoStorageKey is not null")
+    List<String> findStagedPhotoStorageKeysByFamilyId(@Param("familyId") Long familyId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from ChangeRequest cr where cr.familyId = :familyId")
+    int deleteByFamilyId(@Param("familyId") Long familyId);
 
     Optional<ChangeRequest> findByIdAndFamilyId(Long id, Long familyId);
 

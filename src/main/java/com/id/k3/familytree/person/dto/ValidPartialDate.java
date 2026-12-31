@@ -9,8 +9,8 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Validates that an optional date string is blank/null or a non-future date in {@code yyyy-MM-dd}
- * or {@code yyyy} format.
+ * Validates that an optional date string is blank/null or a non-future date in {@code yyyy-MM-dd},
+ * {@code yyyy}, or {@code yyyy~} (approximate year) format.
  */
 @Documented
 @Constraint(validatedBy = PartialDateValidator.class)
@@ -20,7 +20,7 @@ public @interface ValidPartialDate {
 
     String fieldName() default "Date";
 
-    String message() default "Date must be a valid date in yyyy-MM-dd or yyyy format";
+    String message() default "Date must be a valid date in yyyy-MM-dd, yyyy, or yyyy~ format";
 
     Class<?>[] groups() default {};
 

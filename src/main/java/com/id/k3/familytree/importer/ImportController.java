@@ -30,7 +30,8 @@ public class ImportController {
     public ResponseEntity<ImportResultResponse> importFamTree(
             @RequestParam("namFile") MultipartFile namFile,
             @RequestParam("genFile") MultipartFile genFile,
-            @RequestParam("datFile") MultipartFile datFile) {
-        return ResponseEntity.ok(famTreeImportService.importData(namFile, genFile, datFile));
+            @RequestParam("datFile") MultipartFile datFile,
+            @RequestParam(value = "resetBeforeImport", defaultValue = "false") boolean resetBeforeImport) {
+        return ResponseEntity.ok(famTreeImportService.importData(namFile, genFile, datFile, resetBeforeImport));
     }
 }

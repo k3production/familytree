@@ -7,6 +7,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 /**
  * Repository for {@link FamilyMembership} associations between users and families.
@@ -37,4 +40,8 @@ public interface FamilyMembershipRepository extends JpaRepository<FamilyMembersh
     boolean existsByPersonIdAndIdNot(Long personId, Long id);
 
     long countByUserId(Long userId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update FamilyMembership m set m.personId = null where m.family.id = :familyId and m.personId is not null")
+    int unlinkPersonsByFamilyId(@Param("familyId") Long familyId);
 }

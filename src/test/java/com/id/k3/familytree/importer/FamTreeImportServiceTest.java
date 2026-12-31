@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.id.k3.familytree.additionalfield.AdditionalFieldDefinition;
 import com.id.k3.familytree.additionalfield.AdditionalFieldDefinitionRepository;
 import com.id.k3.familytree.additionalfield.AdditionalFieldScope;
+import com.id.k3.familytree.additionalfield.AdditionalFieldType;
 import com.id.k3.familytree.family.Family;
+import com.id.k3.familytree.family.FamilyMapper;
 import com.id.k3.familytree.family.FamilyRepository;
+import com.id.k3.familytree.family.FamilyService;
 import com.id.k3.familytree.person.Person;
 import com.id.k3.familytree.person.PersonAdditionalFieldValue;
 import com.id.k3.familytree.person.PersonAdditionalFieldValueRepository;
@@ -17,9 +20,16 @@ import com.id.k3.familytree.relationship.PartnershipRelationship;
 import com.id.k3.familytree.relationship.PartnershipRelationshipRepository;
 import com.id.k3.familytree.relationship.PartnershipStatus;
 import com.id.k3.familytree.security.FamilyContextService;
+import com.id.k3.familytree.security.PiiAuditLogger;
+import com.id.k3.familytree.user.AppUser;
+import com.id.k3.familytree.user.AppUserRepository;
+import com.id.k3.familytree.user.FamilyMembership;
+import com.id.k3.familytree.user.FamilyMembershipRepository;
+import com.id.k3.familytree.user.FamilyRole;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +39,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @DataJpaTest
-@Import(FamTreeImportService.class)
+@Import({FamTreeImportService.class, FamilyService.class})
 class FamTreeImportServiceTest {
 
     @Autowired
@@ -38,8 +48,20 @@ class FamTreeImportServiceTest {
     @Autowired
     private FamilyRepository familyRepository;
 
+    @Autowired
+    private AppUserRepository appUserRepository;
+
+    @Autowired
+    private FamilyMembershipRepository membershipRepository;
+
     @MockitoBean
     private FamilyContextService familyContextService;
+
+    @MockitoBean
+    private FamilyMapper familyMapper;
+
+    @MockitoBean
+    private PiiAuditLogger piiAuditLogger;
 
     @Autowired
     private PersonRepository personRepository;
@@ -77,7 +99,7 @@ class FamTreeImportServiceTest {
         // 24 columns: id|dob|pob|dod|pod|p1|p2|s1|s1p|s1d|s2|s2p|s2d|s3|s3p|s3d|s4|s4p|s4d|f1|f2|f3|f4|f5
         String gen = String.join("\n",
                 "1|c. 1895|Mas, Bali|13/05/2013|Tarukan Mas|||2|Mas Bali|??/??/????||||||||||?????|\\|Petani|Jl. Father 1|Sakit Tua",
-                "2|??/??/????|Ubud, Bali|||||1|Mas Bali|??/??/????||||||||||||||",
+                "2|??/??/????|Ubud, Bali|99/99/2013||||1|Mas Bali|??/??/????||||||||||||||",
                 "3|05/03/1938|Mas Ubud|06/07/1999|RS Bali|1|2|4|Mas Bali|01/12/1964||||||||||Selasa Pon|Taurus|Wiraswasta|Jl. Child 3|Mendadak",
                 "4|11/25/1944|Singaraja|||||3|Mas Bali|01/12/1964||||||||||Sabtu Umanis|Sagitarius|   |      |");
 
@@ -92,7 +114,7 @@ class FamTreeImportServiceTest {
         assertThat(result.partnershipsImported()).isEqualTo(2);
         // 4 from DAT (ALAMAT TERAKHIR excluded, mapped to Person.address) + 1 place_of_death
         assertThat(result.additionalFieldDefinitionsCreated()).isEqualTo(5);
-        assertThat(result.warnings()).anyMatch(w -> w.contains("ID '1'") && w.contains("invalid date of death"));
+        assertThat(result.warnings()).anyMatch(w -> w.contains("ID '2'") && w.contains("invalid date of death"));
         assertThat(result.warnings()).anyMatch(w -> w.contains("ID '3'") && w.contains("DOB blank in NAM"));
 
         List<Person> persons = personRepository.findAll();
@@ -100,8 +122,8 @@ class FamTreeImportServiceTest {
         Person child = findByName(persons, "Child Name");
         Person spouse = findByName(persons, "Spouse Name");
 
-        assertThat(father.getDateOfBirth()).isEqualTo("1895");
-        assertThat(father.getDateOfDeath()).isNull();
+        assertThat(father.getDateOfBirth()).isEqualTo("1895~");
+        assertThat(father.getDateOfDeath()).isEqualTo("2013-05-13");
         assertThat(father.getAddress()).isEqualTo("Jl. Father 1");
 
         assertThat(child.getDateOfBirth()).isEqualTo("1938-05-03");
@@ -141,6 +163,56 @@ class FamTreeImportServiceTest {
                 .findFirst()
                 .orElseThrow();
         assertThat(childSpouseEdge.getStartDate()).isEqualTo(LocalDate.of(1964, 1, 12));
+    }
+
+    @Test
+    void resetBeforeImportClearsOnlyTargetFamilyAndUnlinksMemberships() {
+        Family targetFamily = familyRepository.save(new Family("Target Family", null));
+        Family otherFamily = familyRepository.save(new Family("Other Family", null));
+        Mockito.when(familyContextService.isGlobalAdmin()).thenReturn(true);
+        Mockito.when(familyContextService.requireCurrentFamilyId()).thenReturn(targetFamily.getId());
+
+        Person oldTargetPerson = personRepository.save(
+                new Person(targetFamily.getId(), "Old Target Person", "1950", null, null, null, null, null, null));
+        Person otherFamilyPerson = personRepository.save(
+                new Person(otherFamily.getId(), "Other Family Person", "1960", null, null, null, null, null, null));
+
+        AdditionalFieldDefinition oldTargetField = definitionRepository.save(new AdditionalFieldDefinition(
+                "old_field", "Old Field", AdditionalFieldType.STRING, true, AdditionalFieldScope.FAMILY, targetFamily.getId()));
+        AdditionalFieldDefinition otherField = definitionRepository.save(new AdditionalFieldDefinition(
+                "other_field", "Other Field", AdditionalFieldType.STRING, true, AdditionalFieldScope.FAMILY, otherFamily.getId()));
+        fieldValueRepository.save(new PersonAdditionalFieldValue(oldTargetPerson, oldTargetField, "stale"));
+        fieldValueRepository.save(new PersonAdditionalFieldValue(otherFamilyPerson, otherField, "keep"));
+
+        AppUser user = appUserRepository.save(new AppUser("member1", "hash", "Member One", null, false, true));
+        FamilyMembership membership = membershipRepository.save(
+                new FamilyMembership(user, targetFamily, FamilyRole.USER, oldTargetPerson.getId(), Map.of()));
+
+        String dat = "PEKERJAAN";
+        String nam = "Fresh Person|1|c 1922|";
+        String gen = "1|c 1922|Bali|||||||||||||||||||Petani";
+
+        var result = importService.importData(
+                file("namFile", "NEW.NAM", nam),
+                file("genFile", "NEW.GEN", gen),
+                file("datFile", "NEW.DAT", dat),
+                true);
+
+        assertThat(result.personsImported()).isEqualTo(1);
+        assertThat(result.warnings()).isEmpty();
+
+        List<Person> remainingPersons = personRepository.findAll();
+        assertThat(remainingPersons).extracting(Person::getFullName)
+                .containsExactlyInAnyOrder("Fresh Person", "Other Family Person");
+        assertThat(findByName(remainingPersons, "Fresh Person").getDateOfBirth()).isEqualTo("1922~");
+
+        FamilyMembership reloadedMembership = membershipRepository.findById(membership.getId()).orElseThrow();
+        assertThat(reloadedMembership.getPersonId()).isNull();
+
+        List<AdditionalFieldDefinition> defs = definitionRepository.findAll();
+        assertThat(defs).extracting(AdditionalFieldDefinition::getName)
+                .doesNotContain("old_field")
+                .contains("pekerjaan", "other_field", "email", "phone");
     }
 
     private Person findByName(List<Person> persons, String fullName) {

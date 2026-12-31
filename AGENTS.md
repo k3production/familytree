@@ -35,9 +35,9 @@
 - **Keep Documentation in Sync (`docs/`):**
   - Store all project and module documentation in `docs/` (only `readme.md` and `AGENTS.md` remain at the repository root).
   - **Keep Docs Agent-Sized:** Every document in `docs/` must stay concise and focused on a single module or concern — target **≤ 200 lines / ≤ 15 KB** (hard ceiling **≤ 250 lines / ≤ 20 KB**) so agents can read it cleanly without wasting context. If a document grows past the ceiling, split it into smaller topic-focused files in `docs/` and update the Documentation index in [readme.md](readme.md).
-  - Whenever a module is updated, update its corresponding document in `docs/` (e.g., [docs/AUTH.md](docs/AUTH.md), [docs/USERS_AND_ROLES.md](docs/USERS_AND_ROLES.md), [docs/PII_PRIVACY.md](docs/PII_PRIVACY.md), [docs/ERD.md](docs/ERD.md), [docs/SETUP.md](docs/SETUP.md), [docs/TODO.md](docs/TODO.md), and [readme.md](readme.md)).
-  - If no document exists yet for the module being modified, create one in `docs/` following the concise structure of [docs/AUTH.md](docs/AUTH.md) / [docs/PII_PRIVACY.md](docs/PII_PRIVACY.md) and link it from [readme.md](readme.md).
+  - Whenever a module is updated, update its corresponding document in `docs/` (e.g., [docs/security/AUTH.md](docs/security/AUTH.md), [docs/security/USERS_AND_ROLES.md](docs/security/USERS_AND_ROLES.md), [docs/security/PII_PRIVACY.md](docs/security/PII_PRIVACY.md), [docs/architecture/ERD.md](docs/architecture/ERD.md), [docs/operations/SETUP.md](docs/operations/SETUP.md), [docs/operations/TODO.md](docs/operations/TODO.md), and [readme.md](readme.md)).
+  - If no document exists yet for the module being modified, create one in the appropriate `docs/` subfolder (`architecture/`, `security/`, `operations/`, `analysis/`) following the concise structure of [docs/security/AUTH.md](docs/security/AUTH.md) / [docs/security/PII_PRIVACY.md](docs/security/PII_PRIVACY.md) and link it from [readme.md](readme.md).
 
 ## 6. Engineering Standards
 
-- Follow the project's detailed Java & Spring Boot coding conventions in [docs/engineering-standards.md](docs/engineering-standards.md) (constructor injection, `record` DTOs, MapStruct, RFC 9457 `ProblemDetail`, `java.time`, and Virtual Threads best practices).
+- Follow the project's detailed Java & Spring Boot coding conventions in [docs/architecture/engineering-standards.md](docs/architecture/engineering-standards.md) (constructor injection, `record` DTOs, MapStruct, RFC 9457 `ProblemDetail`, `java.time`, and Virtual Threads best practices).

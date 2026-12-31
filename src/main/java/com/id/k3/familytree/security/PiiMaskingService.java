@@ -235,6 +235,9 @@ public class PiiMaskingService {
         if (dateOfBirth == null || dateOfBirth.length() < 4) {
             return dateOfBirth;
         }
+        if (dateOfBirth.length() == 5 && dateOfBirth.endsWith("~")) {
+            return dateOfBirth;
+        }
         return dateOfBirth.substring(0, 4);
     }
 

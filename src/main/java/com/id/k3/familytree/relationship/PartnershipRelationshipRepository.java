@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -55,6 +56,14 @@ public interface PartnershipRelationshipRepository extends JpaRepository<Partner
             """)
     List<SpouseVisibilityProjection> findSpouseVisibilityByPersonIdsAndStatus(
             @Param("personIds") Collection<Long> personIds, @Param("status") PartnershipStatus status);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            delete from PartnershipRelationship r
+            where r.personA.id in (select p.id from Person p where p.familyId = :familyId)
+               or r.personB.id in (select p.id from Person p where p.familyId = :familyId)
+            """)
+    int deleteByFamilyId(@Param("familyId") Long familyId);
 
     record SpouseVisibilityProjection(
             Long personAId,

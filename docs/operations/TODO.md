@@ -21,3 +21,10 @@
 
 - [ ] **Force password change on first login for the bootstrap `ADMIN` account**
   - Currently `AdminBootstrapRunner` seeds the initial global `ADMIN` with `mustChangePassword = false` so local/automated startup works out of the box; consider setting `mustChangePassword = true` (or making it configurable via env var) for production deployments.
+
+## Planned Feature Enhancements
+
+- [ ] **Export family tree to GEDCOM (`GET /exports/gedcom`)**
+  - Implement GEDCOM 5.5.1 (UTF-8) export in pure Java (zero new dependencies), synthesizing `FAM` records from `parent_child_relationship` and `partnership_relationship`, mapping `yyyy~` approximate years to `ABT <year>`, restricting to `ADMIN` / `FAMILY_ADMIN` with `AUDIT.PII` logging, and supporting an optional `maskLiving=true` privacy mode.
+  - Phase 2 (optional): GEDZIP (`.gdz`) archive bundling stripped photos from `PhotoStorage`.
+  - See full feasibility analysis: [GEDCOM Export Feasibility](../analysis/GEDCOM_EXPORT_FEASIBILITY.md).

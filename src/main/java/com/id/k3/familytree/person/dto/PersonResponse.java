@@ -7,8 +7,9 @@ import java.util.List;
 
 /**
  * Response payload representing a person, their typed additional information, and optional photos.
- * For living persons ({@code dateOfDeath == null}), {@code dateOfBirth} is ISO-8601 ({@code yyyy-MM-dd})
- * or year-only ({@code yyyy}) for privileged callers, or masked to year-only ({@code yyyy}).
+ * For living persons ({@code dateOfDeath == null}), {@code dateOfBirth} is ISO-8601 ({@code yyyy-MM-dd}),
+ * year-only ({@code yyyy}), or approximate year ({@code yyyy~}) for privileged callers, or masked to
+ * year-only ({@code yyyy} / {@code yyyy~}).
  */
 public record PersonResponse(
         Long id,

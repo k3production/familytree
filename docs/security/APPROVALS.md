@@ -2,7 +2,7 @@
 
 Covers the change-request approval workflow for non-admin mutations affecting existing persons, relationships, and photos outside a user's direct-descendant lineage.
 
-> **Related Docs:** [Users, Memberships & Roles](USERS_AND_ROLES.md) · [PII Privacy & Masking](PII_PRIVACY.md) · [ERD](ERD.md)
+> **Related Docs:** [Users, Memberships & Roles](USERS_AND_ROLES.md) · [PII Privacy & Masking](PII_PRIVACY.md) · [ERD](../architecture/ERD.md)
 
 ---
 

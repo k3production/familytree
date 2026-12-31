@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -71,4 +72,12 @@ public interface ParentChildRelationshipRepository extends JpaRepository<ParentC
             order by r.parent.id, r.child.id
             """)
     List<ParentChildRelationship> findEdgesWithinPersonIds(@Param("personIds") Collection<Long> personIds);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            delete from ParentChildRelationship r
+            where r.parent.id in (select p.id from Person p where p.familyId = :familyId)
+               or r.child.id in (select p.id from Person p where p.familyId = :familyId)
+            """)
+    int deleteByFamilyId(@Param("familyId") Long familyId);
 }

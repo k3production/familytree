@@ -147,13 +147,30 @@ class PersonControllerTest {
                 .andExpect(jsonPath("$.dateOfBirth").value("1944"))
                 .andExpect(jsonPath("$.dateOfDeath").value("1998"));
 
+        PersonResponse approxYear = new PersonResponse(
+                13L, "Approx Year", "1944~", "1998~", null, null, null, null, PiiVisibility.MASKED, List.of(), List.of());
+        when(personService.create(any(CreatePersonRequest.class))).thenReturn(approxYear);
+
+        mockMvc.perform(post("/persons")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Approx Year",
+                                  "dateOfBirth": "1944~",
+                                  "dateOfDeath": "1998~"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.dateOfBirth").value("1944~"))
+                .andExpect(jsonPath("$.dateOfDeath").value("1998~"));
+
         mockMvc.perform(post("/persons")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
                                   "fullName": "Invalid Dates",
                                   "dateOfBirth": "1990-02-30",
-                                  "dateOfDeath": "2999"
+                                  "dateOfDeath": "2999~"
                                 }
                                 """))
                 .andExpect(status().isBadRequest())

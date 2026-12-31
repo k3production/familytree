@@ -107,6 +107,22 @@ class PiiMaskingServiceTest {
     }
 
     @Test
+    void preservesApproximateYearWhenMaskingLivingPersonDateOfBirth() {
+        authenticate("ROLE_USER", "ACCESS_PERSON_READ");
+        PersonResponse approxLiving =
+                personResponse(4L, "Approx Living", "1944~", null, "Jl. Merdeka 10", PiiVisibility.MASKED);
+        PersonTreeNodeDto approxNode =
+                new PersonTreeNodeDto(4L, "Approx Living", "1944~", null, "Denpasar", PersonSex.M, null, 0);
+
+        PersonResponse maskedPerson = maskingService.mask(approxLiving);
+        PersonTreeNodeDto maskedNode = maskingService.mask(approxNode);
+
+        assertThat(maskedPerson.dateOfBirth()).isEqualTo("1944~");
+        assertThat(maskedPerson.address()).isEqualTo(PiiMaskingService.MASKED_ADDRESS);
+        assertThat(maskedNode.dateOfBirth()).isEqualTo("1944~");
+    }
+
+    @Test
     void doesNotMaskDeceasedRelativesForStandardUser() {
         authenticate("ROLE_USER", "ACCESS_PERSON_READ");
 

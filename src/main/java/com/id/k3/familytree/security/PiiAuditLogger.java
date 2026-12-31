@@ -72,6 +72,16 @@ public class PiiAuditLogger {
                 secondaryPersonId);
     }
 
+    public void logFamilyReset(Long targetFamilyId, int personsDeleted, int membershipsUnlinked) {
+        AUDIT_LOG.info(
+                "actor={} familyId={} action=FAMILY_RESET targetFamilyId={} personsDeleted={} membershipsUnlinked={}",
+                resolveActor(),
+                resolveFamilyId(),
+                targetFamilyId,
+                personsDeleted,
+                membershipsUnlinked);
+    }
+
     private String resolveActor() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()) {

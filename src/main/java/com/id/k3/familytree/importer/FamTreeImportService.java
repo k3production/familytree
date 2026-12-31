@@ -5,6 +5,7 @@ import com.id.k3.familytree.additionalfield.AdditionalFieldDefinitionRepository;
 import com.id.k3.familytree.additionalfield.AdditionalFieldScope;
 import com.id.k3.familytree.additionalfield.AdditionalFieldType;
 import com.id.k3.familytree.common.DomainValidationException;
+import com.id.k3.familytree.family.FamilyService;
 import com.id.k3.familytree.importer.FamTreeDateParser.ParsedLocalDate;
 import com.id.k3.familytree.importer.FamTreeDateParser.ParsedPartialDate;
 import com.id.k3.familytree.importer.FamTreeParser.DatField;
@@ -56,10 +57,17 @@ public class FamTreeImportService {
     private final ParentChildRelationshipRepository parentChildRelationshipRepository;
     private final PartnershipRelationshipRepository partnershipRelationshipRepository;
     private final FamilyContextService familyContextService;
+    private final FamilyService familyService;
 
     @Transactional
     public ImportResultResponse importData(
             MultipartFile namFile, MultipartFile genFile, MultipartFile datFile) {
+        return importData(namFile, genFile, datFile, false);
+    }
+
+    @Transactional
+    public ImportResultResponse importData(
+            MultipartFile namFile, MultipartFile genFile, MultipartFile datFile, boolean resetBeforeImport) {
         Long familyId = familyContextService.requireCurrentFamilyId();
         validateFileNotEmpty(namFile, "namFile");
         validateFileNotEmpty(genFile, "genFile");
@@ -72,6 +80,10 @@ public class FamTreeImportService {
             parsed = FamTreeParser.parse(namIn, genIn, datIn);
         } catch (IOException ex) {
             throw new DomainValidationException("Failed to read uploaded import files: " + ex.getMessage());
+        }
+
+        if (resetBeforeImport) {
+            familyService.resetFamilyData(familyId);
         }
 
         List<String> warnings = new ArrayList<>(parsed.warnings());

@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.id.k3.familytree.config.SecurityConfig;
 import com.id.k3.familytree.family.dto.CreateFamilyRequest;
+import com.id.k3.familytree.family.dto.FamilyResetResponse;
 import com.id.k3.familytree.family.dto.FamilyResponse;
 import com.id.k3.familytree.family.dto.UpdateFamilyRequest;
 import com.id.k3.familytree.security.AppJwtAuthenticationConverter;
@@ -80,6 +81,14 @@ class FamilyControllerTest {
 
         mockMvc.perform(delete("/families/1")).andExpect(status().isNoContent());
         verify(familyService).delete(1L);
+
+        when(familyService.resetFamilyData(1L))
+                .thenReturn(new FamilyResetResponse(1L, 10, 8, 4, 3, 2, 1, 5));
+        mockMvc.perform(post("/families/1/reset"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.familyId").value(1))
+                .andExpect(jsonPath("$.personsDeleted").value(10))
+                .andExpect(jsonPath("$.membershipsUnlinked").value(5));
     }
 
     @Test
@@ -89,6 +98,8 @@ class FamilyControllerTest {
                 1L, "Own Family", null, Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z"));
         when(familyService.getById(1L)).thenReturn(response);
         when(familyService.update(eq(1L), any(UpdateFamilyRequest.class))).thenReturn(response);
+        when(familyService.resetFamilyData(1L))
+                .thenReturn(new FamilyResetResponse(1L, 3, 2, 1, 1, 0, 0, 1));
 
         mockMvc.perform(get("/families/1")).andExpect(status().isOk());
         mockMvc.perform(put("/families/1")
@@ -97,6 +108,9 @@ class FamilyControllerTest {
                                 {"name": "Own Family"}
                                 """))
                 .andExpect(status().isOk());
+        mockMvc.perform(post("/families/1/reset"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.personsDeleted").value(3));
 
         mockMvc.perform(post("/families")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -112,5 +126,6 @@ class FamilyControllerTest {
     @WithMockUser(roles = "USER")
     void regularUserIsForbiddenFromFamilyManagement() throws Exception {
         mockMvc.perform(get("/families")).andExpect(status().isForbidden());
+        mockMvc.perform(post("/families/1/reset")).andExpect(status().isForbidden());
     }
 }

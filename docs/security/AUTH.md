@@ -77,7 +77,7 @@ Validates `currentPassword` (`400` if incorrect or identical to `newPassword`), 
 
 ## 4. First-Login Password Rotation (`mustChangePassword`)
 
-- **Triggered on admin-assigned passwords:** `POST /users` and `PATCH /users/{id}/password` automatically set `must_change_password = true` (startup bootstrap admin remains `false` for now — see [TODO.md](TODO.md)).
+- **Triggered on admin-assigned passwords:** `POST /users` and `PATCH /users/{id}/password` automatically set `must_change_password = true` (startup bootstrap admin remains `false` for now — see [TODO.md](../operations/TODO.md)).
 - **Client signal:** Both `AuthTokenResponse` (from `/auth/login`) and `UserResponse` expose `mustChangePassword`.
 - **Server-side enforcement (`PasswordChangeRequiredFilter`):** While `mustChangePassword == true`, authenticated requests to any endpoint other than `POST /auth/change-password` and `GET /auth/me` are blocked with **`403 Forbidden`** (`ProblemDetail` with `code: "PASSWORD_CHANGE_REQUIRED"`). Once rotated, the existing JWT immediately regains normal access via live DB loading.
 

@@ -52,8 +52,8 @@ erDiagram
         BIGINT id PK "Auto-increment"
         BIGINT family_id FK "NOT NULL"
         VARCHAR full_name "NOT NULL, max 255"
-        VARCHAR date_of_birth "NULL, max 10 (yyyy or yyyy-MM-dd)"
-        VARCHAR date_of_death "NULL, max 10 (yyyy or yyyy-MM-dd)"
+        VARCHAR date_of_birth "NULL, max 10 (yyyy, yyyy~, or yyyy-MM-dd)"
+        VARCHAR date_of_death "NULL, max 10 (yyyy, yyyy~, or yyyy-MM-dd)"
         VARCHAR place_of_birth "NULL, max 255"
         VARCHAR sex "NULL (M | F)"
         VARCHAR alias "NULL, max 255"
@@ -216,8 +216,8 @@ Core biographical record scoped to a single `family`. Mapped by `com.id.k3.famil
 | `id` | `BIGINT` | No | Auto-increment | `PK` | Surrogate primary key. |
 | `family_id` | `BIGINT` | No | — | `FK` (`fk_person_family` → `family.id`) | Owning family tenant. |
 | `full_name` | `VARCHAR(255)` | No | — | — | Person's full name. |
-| `date_of_birth` | `VARCHAR(10)` | Yes | — | — | Partial or full ISO-8601 date (`yyyy` or `yyyy-MM-dd`). |
-| `date_of_death` | `VARCHAR(10)` | Yes | — | — | Partial or full ISO-8601 date (`yyyy` or `yyyy-MM-dd`). `NULL` indicates living. |
+| `date_of_birth` | `VARCHAR(10)` | Yes | — | — | Partial, approximate, or full ISO-8601 date (`yyyy`, `yyyy~`, or `yyyy-MM-dd`). |
+| `date_of_death` | `VARCHAR(10)` | Yes | — | — | Partial, approximate, or full ISO-8601 date (`yyyy`, `yyyy~`, or `yyyy-MM-dd`). `NULL` indicates living. |
 | `place_of_birth` | `VARCHAR(255)` | Yes | — | — | Birthplace. |
 | `sex` | `VARCHAR(16)` | Yes | — | — | `PersonSex`: `M` or `F`. |
 | `alias` | `VARCHAR(255)` | Yes | — | — | Optional nickname or alias. |

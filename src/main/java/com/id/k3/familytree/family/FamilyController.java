@@ -1,6 +1,7 @@
 package com.id.k3.familytree.family;
 
 import com.id.k3.familytree.family.dto.CreateFamilyRequest;
+import com.id.k3.familytree.family.dto.FamilyResetResponse;
 import com.id.k3.familytree.family.dto.FamilyResponse;
 import com.id.k3.familytree.family.dto.UpdateFamilyRequest;
 import io.swagger.v3.oas.annotations.Operation;
@@ -76,5 +77,12 @@ public class FamilyController {
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         familyService.delete(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{id}/reset")
+    @PreAuthorize("hasAnyRole('ADMIN', 'FAMILY_ADMIN')")
+    @Operation(summary = "Reset all tree data for a family while preserving the family and user memberships")
+    public ResponseEntity<FamilyResetResponse> reset(@PathVariable Long id) {
+        return ResponseEntity.ok(familyService.resetFamilyData(id));
     }
 }

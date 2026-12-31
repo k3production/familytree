@@ -6,14 +6,24 @@ import com.id.k3.familytree.common.DomainValidationException;
 import com.id.k3.familytree.common.ResourceConflictException;
 import com.id.k3.familytree.common.ResourceNotFoundException;
 import com.id.k3.familytree.family.dto.CreateFamilyRequest;
+import com.id.k3.familytree.family.dto.FamilyResetResponse;
 import com.id.k3.familytree.family.dto.FamilyResponse;
 import com.id.k3.familytree.family.dto.UpdateFamilyRequest;
+import com.id.k3.familytree.person.PersonAdditionalFieldValueRepository;
 import com.id.k3.familytree.person.PersonRepository;
+import com.id.k3.familytree.photo.PersonPhotoRepository;
+import com.id.k3.familytree.photo.PhotoFilesDeletedEvent;
+import com.id.k3.familytree.relationship.ParentChildRelationshipRepository;
+import com.id.k3.familytree.relationship.PartnershipRelationshipRepository;
 import com.id.k3.familytree.security.FamilyContextService;
+import com.id.k3.familytree.security.PiiAuditLogger;
 import com.id.k3.familytree.user.FamilyMembershipRepository;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -29,11 +39,17 @@ public class FamilyService {
 
     private final FamilyRepository familyRepository;
     private final PersonRepository personRepository;
+    private final PersonAdditionalFieldValueRepository personAdditionalFieldValueRepository;
+    private final PersonPhotoRepository personPhotoRepository;
+    private final ParentChildRelationshipRepository parentChildRelationshipRepository;
+    private final PartnershipRelationshipRepository partnershipRelationshipRepository;
     private final FamilyMembershipRepository membershipRepository;
     private final AdditionalFieldDefinitionRepository additionalFieldDefinitionRepository;
     private final ChangeRequestRepository changeRequestRepository;
     private final FamilyMapper familyMapper;
     private final FamilyContextService familyContextService;
+    private final ApplicationEventPublisher eventPublisher;
+    private final PiiAuditLogger piiAuditLogger;
 
     @Transactional
     public FamilyResponse create(CreateFamilyRequest request) {
@@ -91,6 +107,50 @@ public class FamilyService {
         }
         familyRepository.delete(family);
         log.info("Deleted family familyId={}", id);
+    }
+
+    @Transactional
+    public FamilyResetResponse resetFamilyData(Long familyId) {
+        ensureCanAccessFamily(familyId);
+        findOrThrow(familyId);
+
+        List<String> photoKeys = new ArrayList<>(personPhotoRepository.findStorageKeysByFamilyId(familyId));
+        photoKeys.addAll(changeRequestRepository.findStagedPhotoStorageKeysByFamilyId(familyId));
+
+        int changeRequestsDeleted = changeRequestRepository.deleteByFamilyId(familyId);
+        int photosDeleted = personPhotoRepository.deleteByFamilyId(familyId);
+        int parentChildDeleted = parentChildRelationshipRepository.deleteByFamilyId(familyId);
+        int partnershipsDeleted = partnershipRelationshipRepository.deleteByFamilyId(familyId);
+        personAdditionalFieldValueRepository.deleteByFamilyId(familyId);
+        int membershipsUnlinked = membershipRepository.unlinkPersonsByFamilyId(familyId);
+        int personsDeleted = personRepository.deleteByFamilyId(familyId);
+        int definitionsDeleted = additionalFieldDefinitionRepository.deleteByFamilyId(familyId);
+
+        if (!photoKeys.isEmpty()) {
+            eventPublisher.publishEvent(new PhotoFilesDeletedEvent(photoKeys));
+        }
+
+        piiAuditLogger.logFamilyReset(familyId, personsDeleted, membershipsUnlinked);
+        log.info(
+                "Reset family data familyId={} personsDeleted={} parentChildDeleted={} partnershipsDeleted={} definitionsDeleted={} photosDeleted={} changeRequestsDeleted={} membershipsUnlinked={}",
+                familyId,
+                personsDeleted,
+                parentChildDeleted,
+                partnershipsDeleted,
+                definitionsDeleted,
+                photosDeleted,
+                changeRequestsDeleted,
+                membershipsUnlinked);
+
+        return new FamilyResetResponse(
+                familyId,
+                personsDeleted,
+                parentChildDeleted,
+                partnershipsDeleted,
+                definitionsDeleted,
+                photosDeleted,
+                changeRequestsDeleted,
+                membershipsUnlinked);
     }
 
     private void ensureCanAccessFamily(Long targetFamilyId) {

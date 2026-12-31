@@ -579,7 +579,7 @@ class PersonServiceTest {
                 "Invalid Format", "1990-02-30", null, null, null, null, null, null, null);
         assertThatThrownBy(() -> personService.create(invalidFormat))
                 .isInstanceOf(DomainValidationException.class)
-                .hasMessageContaining("yyyy-MM-dd or yyyy");
+                .hasMessageContaining("yyyy-MM-dd, yyyy, or yyyy~");
 
         CreatePersonRequest futureYear = new CreatePersonRequest(
                 "Future Year", "2999", null, null, null, null, null, null, null);
@@ -689,5 +689,32 @@ class PersonServiceTest {
         assertThat(updated.dateOfBirth()).isEqualTo("1990-05-10");
         assertThat(updated.address()).isEqualTo("Jl. Raya 1");
         verify(piiAuditLogger).logPersonAccess("UPDATE_PRIVACY", 42L);
+    }
+
+    @Test
+    void createSupportsAndValidatesApproximateYearDates() {
+        CreatePersonRequest validApprox = new CreatePersonRequest(
+                "Circa Ancestor", " 1895~ ", "1970~", "Bali", PersonSex.M, null, null, null, Map.of());
+        when(personRepository.save(any(Person.class))).thenAnswer(invocation -> {
+            Person saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 50L);
+            return saved;
+        });
+
+        PersonResponse response = personService.create(validApprox);
+        assertThat(response.dateOfBirth()).isEqualTo("1895~");
+        assertThat(response.dateOfDeath()).isEqualTo("1970~");
+
+        CreatePersonRequest deathBeforeBirth = new CreatePersonRequest(
+                "Bad Order", "1950~", "1949~", null, null, null, null, null, Map.of());
+        assertThatThrownBy(() -> personService.create(deathBeforeBirth))
+                .isInstanceOf(DomainValidationException.class)
+                .hasMessageContaining("dateOfDeath must not be before dateOfBirth");
+
+        CreatePersonRequest futureApprox = new CreatePersonRequest(
+                "Future Person", "2999~", null, null, null, null, null, null, Map.of());
+        assertThatThrownBy(() -> personService.create(futureApprox))
+                .isInstanceOf(DomainValidationException.class)
+                .hasMessageContaining("Date of birth cannot be in the future");
     }
 }

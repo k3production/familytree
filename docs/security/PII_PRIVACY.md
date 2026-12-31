@@ -12,7 +12,7 @@ For **living persons** (`dateOfDeath == null`), sensitive fields are masked in `
 
 | Field | Unmasked | Masked |
 | --- | --- | --- |
-| `dateOfBirth` | `1990-05-14` | `1990` (year-only) |
+| `dateOfBirth` | `1990-05-14` | `1990` (year-only; approximate `1990~` is preserved as `1990~`) |
 | `address` | `123 Main St` | `***` (`null` stays `null`) |
 | `additionalFields` with `sensitive = true` (e.g., seeded `email`, `phone`) | Included | Omitted from `additionalFields` |
 

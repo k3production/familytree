@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -50,4 +51,8 @@ public interface AdditionalFieldDefinitionRepository
             """)
     List<AdditionalFieldDefinition> findByLowerNameInVisibleForFamily(
             @Param("lowerNames") Collection<String> lowerNames, @Param("familyId") Long familyId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from AdditionalFieldDefinition d where d.familyId = :familyId")
+    int deleteByFamilyId(@Param("familyId") Long familyId);
 }

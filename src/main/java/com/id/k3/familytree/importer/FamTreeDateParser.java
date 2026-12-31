@@ -14,9 +14,11 @@ final class FamTreeDateParser {
 
     private static final DateTimeFormatter MM_DD_YYYY =
             DateTimeFormatter.ofPattern("MM/dd/uuuu").withResolverStyle(ResolverStyle.STRICT);
+    private static final DateTimeFormatter DD_MM_YYYY =
+            DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
     private static final Pattern FULL_DATE_PATTERN = Pattern.compile("^\\d{2}/\\d{2}/\\d{4}$");
     private static final Pattern PARTIAL_YEAR_PATTERN = Pattern.compile("^(?:\\?\\?|\\d{2})/\\?\\?/(\\d{4})$");
-    private static final Pattern CIRCA_YEAR_PATTERN = Pattern.compile("^c\\.\\s*(\\d{4})\\?*$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CIRCA_YEAR_PATTERN = Pattern.compile("^c[.,]?\\s*(\\d{4})\\?*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern UNKNOWN_PATTERN = Pattern.compile("^[?\\s/\\-]+$");
 
     private FamTreeDateParser() {}
@@ -35,7 +37,7 @@ final class FamTreeDateParser {
         }
         if (FULL_DATE_PATTERN.matcher(trimmed).matches()) {
             try {
-                LocalDate parsed = LocalDate.parse(trimmed, MM_DD_YYYY);
+                LocalDate parsed = parseFullDate(trimmed);
                 return new ParsedPartialDate(parsed.toString(), false);
             } catch (DateTimeParseException ex) {
                 return new ParsedPartialDate(null, true);
@@ -47,7 +49,7 @@ final class FamTreeDateParser {
         }
         Matcher circaMatcher = CIRCA_YEAR_PATTERN.matcher(trimmed);
         if (circaMatcher.matches()) {
-            return new ParsedPartialDate(circaMatcher.group(1), false);
+            return new ParsedPartialDate(circaMatcher.group(1) + "~", false);
         }
         return new ParsedPartialDate(null, true);
     }
@@ -62,7 +64,7 @@ final class FamTreeDateParser {
         }
         if (FULL_DATE_PATTERN.matcher(trimmed).matches()) {
             try {
-                return new ParsedLocalDate(LocalDate.parse(trimmed, MM_DD_YYYY), false);
+                return new ParsedLocalDate(parseFullDate(trimmed), false);
             } catch (DateTimeParseException ex) {
                 return new ParsedLocalDate(null, true);
             }
@@ -72,5 +74,13 @@ final class FamTreeDateParser {
             return new ParsedLocalDate(null, false);
         }
         return new ParsedLocalDate(null, true);
+    }
+
+    private static LocalDate parseFullDate(String trimmed) {
+        try {
+            return LocalDate.parse(trimmed, MM_DD_YYYY);
+        } catch (DateTimeParseException primaryEx) {
+            return LocalDate.parse(trimmed, DD_MM_YYYY);
+        }
     }
 }

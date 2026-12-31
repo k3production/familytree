@@ -2,7 +2,7 @@
 
 Covers the `AppUser` / `FamilyMembership` identity model, role hierarchy, per-module authorities, tenant isolation, endpoint permission matrix, and management safeguards.
 
-> **Related Docs:** [Authentication & Login Lockout](AUTH.md) · [PII Privacy & Masking](PII_PRIVACY.md) · [ERD](ERD.md)
+> **Related Docs:** [Authentication & Login Lockout](AUTH.md) · [PII Privacy & Masking](PII_PRIVACY.md) · [ERD](../architecture/ERD.md)
 
 ---
 
@@ -46,7 +46,7 @@ For `USER` memberships, `READ` grants `ACCESS_<MODULE>_READ`; `READ_WRITE` grant
 | Domain & Endpoint | Required Role / Authority | Scoping & Notes |
 | --- | --- | --- |
 | `POST /families`, `DELETE /families/{id}` | `ROLE_ADMIN` | Delete blocked (`400`) if family is non-empty. |
-| `GET`/`PUT /families`, `GET /families/{id}` | `ROLE_ADMIN` or `ROLE_FAMILY_ADMIN` | `FAMILY_ADMIN` sees/edits active family only (`404` otherwise). |
+| `GET`/`PUT /families`, `GET /families/{id}`, `POST /families/{id}/reset` | `ROLE_ADMIN` or `ROLE_FAMILY_ADMIN` | `FAMILY_ADMIN` scoped to active family only (`404` otherwise); reset clears tree data and unlinks `personId` while keeping memberships. |
 | `POST /families/{familyId}/memberships` | `ROLE_ADMIN` | Links existing non-admin user (`userId` or `username`). |
 | `GET`/`PUT`/`PATCH`/`DELETE /families/{familyId}/memberships/**` | `ROLE_ADMIN` or `ROLE_FAMILY_ADMIN` | `FAMILY_ADMIN` restricted to active family; `DELETE` removes membership without deleting `AppUser`. |
 | `POST`/`GET` `/users`, `GET /users/{id}` | `ROLE_ADMIN` or `ROLE_FAMILY_ADMIN` | `FAMILY_ADMIN` scoped to active family only. |
@@ -65,7 +65,7 @@ For `USER` memberships, `READ` grants `ACCESS_<MODULE>_READ`; `READ_WRITE` grant
 | `POST`/`PUT`/`DELETE /additional-fields/**` | `ROLE_ADMIN` or `ACCESS_ADDITIONAL_FIELD_WRITE` | Only global `ADMIN` can mutate `GLOBAL` definitions. |
 | `GET /change-requests/**`, `POST /change-requests/{id}/cancel` | Authenticated (active family) | `ADMIN`/`FAMILY_ADMIN` see all family requests; `USER` sees/cancels own only (`404` otherwise). |
 | `POST /change-requests/{id}/approve\|reject` | `ROLE_ADMIN` or `ROLE_FAMILY_ADMIN` | Applies or rejects `PENDING` requests in `activeFamilyId` (`409` if already resolved). |
-| `POST /imports/famtree` | `ROLE_ADMIN` or `ROLE_FAMILY_ADMIN` | Imports into `activeFamilyId`; custom fields created as `FAMILY`. |
+| `POST /imports/famtree` | `ROLE_ADMIN` or `ROLE_FAMILY_ADMIN` | Imports into `activeFamilyId` (optional `resetBeforeImport=true`); custom fields created as `FAMILY`. |
 
 ---
 

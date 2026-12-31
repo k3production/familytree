@@ -34,7 +34,7 @@ A Java 25 / Spring Boot 3.5 REST API modular monolith for managing multiple isol
 
 ### 1. Authentication & Authorization
 
-> See [docs/AUTH.md](docs/AUTH.md) (JWT, family switching, login lockout), [docs/USERS_AND_ROLES.md](docs/USERS_AND_ROLES.md) (users, memberships, roles, permission matrix), and [docs/PII_PRIVACY.md](docs/PII_PRIVACY.md) (PII masking, lineage unmasking, audit logging).
+> See [docs/security/AUTH.md](docs/security/AUTH.md) (JWT, family switching, login lockout), [docs/security/USERS_AND_ROLES.md](docs/security/USERS_AND_ROLES.md) (users, memberships, roles, permission matrix), and [docs/security/PII_PRIVACY.md](docs/security/PII_PRIVACY.md) (PII masking, lineage unmasking, audit logging).
 
 All endpoints except `POST /auth/login` (plus Swagger/OpenAPI endpoints `/swagger-ui/**`, `/v3/api-docs/**` when `SWAGGER_ENABLED=true`, and `/h2-console/**` only when running in `default`, `local`, or `dev` profile with `spring.h2.console.enabled=true`) require a valid JWT Bearer token (`Authorization: Bearer <token>`).
 
@@ -72,6 +72,7 @@ All endpoints except `POST /auth/login` (plus Swagger/OpenAPI endpoints `/swagge
   - `GET /families` (`ADMIN` & `FAMILY_ADMIN`) — list families (paginated; all families for `ADMIN`, active family for `FAMILY_ADMIN`).
   - `GET /families/{id}` (`ADMIN` & `FAMILY_ADMIN`) — get family details (active family only for `FAMILY_ADMIN`).
   - `PUT /families/{id}` (`ADMIN` & `FAMILY_ADMIN`) — update family name/description (active family only for `FAMILY_ADMIN`).
+  - `POST /families/{id}/reset` (`ADMIN` & `FAMILY_ADMIN`) — clear all tree data (persons, relationships, photos, change requests, and `FAMILY`-scoped additional fields) for the family and unlink membership `personId` references (`NULL`), while preserving the family, user memberships, and `GLOBAL` additional fields.
   - `DELETE /families/{id}` (`ADMIN` only) — delete an empty family (blocked with `400` if persons, memberships, or family-scoped additional fields still exist).
 - **Family Memberships:**
   - `POST /families/{familyId}/memberships` (`ADMIN` only) — link an existing user (by `userId` or `username`) to a family with `FamilyRole` (`FAMILY_ADMIN` or `USER`), optional `personId`, and `controllerAccess`.
@@ -101,8 +102,8 @@ Each person stores basic biographical fields plus optional dynamic additional fi
 - **Basic Information:**
   - `id` — system-generated unique identifier (supports multiple people with the same name).
   - `fullName` (mandatory)
-  - `dateOfBirth` (optional, ISO-8601 `yyyy-MM-dd` or year-only `yyyy`)
-  - `dateOfDeath` (optional, ISO-8601 `yyyy-MM-dd` or year-only `yyyy`)
+  - `dateOfBirth` (optional, ISO-8601 `yyyy-MM-dd`, year-only `yyyy`, or approximate year `yyyy~`)
+  - `dateOfDeath` (optional, ISO-8601 `yyyy-MM-dd`, year-only `yyyy`, or approximate year `yyyy~`)
   - `placeOfBirth` (optional)
   - `sex` (optional: `M` or `F`)
   - `alias` (optional)
@@ -177,26 +178,31 @@ Models persons as graph nodes connected by directed parent-child edges and undir
 
 ### 9. Legacy FamTree Import (`ADMIN` & `FAMILY_ADMIN`)
 
-- `POST /imports/famtree` (`multipart/form-data`: `namFile`, `genFile`, `datFile`) — imports persons, parent-child links, spouse partnerships, and custom `.dat` attributes into the active family. Newly discovered custom fields are created with `scope = FAMILY` for the target family.
+- `POST /imports/famtree` (`multipart/form-data`: `namFile`, `genFile`, `datFile`, optional `resetBeforeImport=false`) — imports persons, parent-child links, spouse partnerships, and custom `.dat` attributes into the active family. Newly discovered custom fields are created with `scope = FAMILY` for the target family. Passing `resetBeforeImport=true` atomically resets the active family's tree data before importing.
 
 ---
 
 ## Documentation
 
-All project and module documentation is stored in `docs/`:
+All project and module documentation is organized under `docs/`:
 
-- [docs/SETUP.md](docs/SETUP.md) — Local setup with Podman Compose, local Maven + PostgreSQL, or in-memory H2.
-- [docs/ERD.md](docs/ERD.md) — Entity-Relationship Diagram, table/constraint reference, and Liquibase migration history.
-- [docs/AUTH.md](docs/AUTH.md) — JWT authentication, family context switching, permanent failed-login lockout, and auth configuration.
-- [docs/USERS_AND_ROLES.md](docs/USERS_AND_ROLES.md) — User accounts, multi-family memberships, roles, module authorities, and endpoint permission matrix.
-- [docs/PII_PRIVACY.md](docs/PII_PRIVACY.md) — Field-level PII masking, lineage-based unmasking, self-service privacy, and `AUDIT.PII` logging.
-- [docs/APPROVALS.md](docs/APPROVALS.md) — Admin approval workflow (`/change-requests`) for non-admin edits, relationship links, deletions, and photos.
-- [docs/engineering-standards.md](docs/engineering-standards.md) — Java & Spring Boot coding conventions.
-- [docs/TODO.md](docs/TODO.md) — Pre-deployment security and infrastructure checklist.
+- **Architecture (`docs/architecture/`):**
+  - [docs/architecture/ERD.md](docs/architecture/ERD.md) — Entity-Relationship Diagram, table/constraint reference, and Liquibase migration history.
+  - [docs/architecture/engineering-standards.md](docs/architecture/engineering-standards.md) — Java & Spring Boot coding conventions.
+- **Security & Access Control (`docs/security/`):**
+  - [docs/security/AUTH.md](docs/security/AUTH.md) — JWT authentication, family context switching, permanent failed-login lockout, and auth configuration.
+  - [docs/security/USERS_AND_ROLES.md](docs/security/USERS_AND_ROLES.md) — User accounts, multi-family memberships, roles, module authorities, and endpoint permission matrix.
+  - [docs/security/PII_PRIVACY.md](docs/security/PII_PRIVACY.md) — Field-level PII masking, lineage-based unmasking, self-service privacy, and `AUDIT.PII` logging.
+  - [docs/security/APPROVALS.md](docs/security/APPROVALS.md) — Admin approval workflow (`/change-requests`) for non-admin edits, relationship links, deletions, and photos.
+- **Operations (`docs/operations/`):**
+  - [docs/operations/SETUP.md](docs/operations/SETUP.md) — Local setup with Podman Compose, local Maven + PostgreSQL, or in-memory H2.
+  - [docs/operations/TODO.md](docs/operations/TODO.md) — Pre-deployment security checklist and planned feature enhancements.
+- **Analysis (`docs/analysis/`):**
+  - [docs/analysis/GEDCOM_EXPORT_FEASIBILITY.md](docs/analysis/GEDCOM_EXPORT_FEASIBILITY.md) — Feasibility analysis and mapping design for GEDCOM export.
 
 ## Running Locally
 
-See [docs/SETUP.md](docs/SETUP.md) for full instructions covering:
+See [docs/operations/SETUP.md](docs/operations/SETUP.md) for full instructions covering:
 
 1. **Podman Compose (Recommended):** Runs PostgreSQL 16 and the containerized Spring Boot app with persistent volumes for database data and photos.
 2. **PostgreSQL in Podman + Local Maven:** Runs PostgreSQL in a container and the app locally with `SPRING_PROFILES_ACTIVE=postgres`.
